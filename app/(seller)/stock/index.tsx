@@ -1,0 +1,281 @@
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { supabase } from '../../../lib/supabase';
+import { useAuthStore } from '../../../store/authStore';
+
+type Product = {
+  id: string;
+  name: string;
+  stock: number;
+};
+
+export default function StockManagement() {
+  const router = useRouter();
+  const { tenant } = useAuthStore();
+  const { filter } = useLocalSearchParams<{ filter?: string }>();
+  
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<'all' | 'low'>(filter === 'low' ? 'low' : 'all');
+  
+  // Basic inline edit states
+  const [editingStockId, setEditingStockId] = useState<string | null>(null);
+  const [editStockValue, setEditStockValue] = useState<string>('');
+  
+  const alertLevel = 10; // Global fallback alert level for mock
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchProducts();
+    }, [tenant])
+  );
+
+  const fetchProducts = async () => {
+    if (!tenant) return;
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .select('id, name, stock')
+        .eq('tenant_id', tenant)
+        .order('name');
+
+      if (error) throw error;
+      setProducts(data || []);
+    } catch (e) {
+      console.error('Error fetching stock:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUpdateStock = async (productId: string) => {
+    const newStock = parseInt(editStockValue, 10);
+    if (isNaN(newStock) || newStock < 0) {
+      Alert.alert('Invalid', 'Please enter a valid stock quantity.');
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from('products')
+        .update({ stock: newStock })
+        .eq('id', productId);
+
+      if (error) throw error;
+
+      setProducts(prev => prev.map(p => p.id === productId ? { ...p, stock: newStock } : p));
+      setEditingStockId(null);
+    } catch (e: any) {
+      Alert.alert('Error', e.message);
+    }
+  };
+
+  const startStockEdit = (product: Product) => {
+    setEditStockValue(product.stock.toString());
+    setEditingStockId(product.id);
+  };
+
+  // Filter products locally
+  const filteredProducts = products.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesTab = activeTab === 'all' || p.stock < alertLevel;
+    return matchesSearch && matchesTab;
+  });
+
+  const renderStockItem = ({ item }: { item: Product }) => {
+    const stockStatus = item.stock === 0 ? 'out' : item.stock < alertLevel ? 'low' : 'good';
+    
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardInfo}>
+          <Text style={styles.productName} numberOfLines={1}>{item.name}</Text>
+          <Text style={styles.stockHint}>Minimum Alert Level: {alertLevel}</Text>
+        </View>
+
+        <View style={styles.stockControl}>
+          {editingStockId === item.id ? (
+            <View style={styles.stockEditContainer}>
+              <TextInput
+                style={styles.stockInput}
+                keyboardType="numeric"
+                value={editStockValue}
+                onChangeText={setEditStockValue}
+                autoFocus
+              />
+              <TouchableOpacity style={styles.saveStockBtn} onPress={() => handleUpdateStock(item.id)}>
+                <Feather name="check" size={16} color="#FFF" />
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cancelStockBtn} onPress={() => setEditingStockId(null)}>
+                <Feather name="x" size={16} color="#4B5563" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={[styles.stockBadge, styles[`stockBadge_${stockStatus}`]]} onPress={() => startStockEdit(item)}>
+              <Text style={[styles.stockText, styles[`stockText_${stockStatus}`]]}>
+                {item.stock} in stock
+              </Text>
+              <Feather name="edit-2" size={12} color={stockStatus === 'out' ? '#DC2626' : stockStatus === 'low' ? '#D97706' : '#059669'} style={{ marginLeft: 6 }} />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <View style={styles.header}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={24} color="#111827" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Stock Management</Text>
+        <View style={{ width: 24 }} />
+      </View>
+
+      {/* Tabs */}
+      <View style={styles.tabContainer}>
+        <TouchableOpacity 
+          style={[styles.tabBtn, activeTab === 'all' && styles.tabBtnActive]} 
+          onPress={() => setActiveTab('all')}
+        >
+          <Text style={[styles.tabText, activeTab === 'all' && styles.tabTextActive]}>All Items</Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          style={[styles.tabBtn, activeTab === 'low' && styles.tabBtnActive]} 
+          onPress={() => setActiveTab('low')}
+        >
+          <Text style={[styles.tabText, activeTab === 'low' && styles.tabTextActive]}>Low Stock Alerts</Text>
+          {products.filter(p => p.stock < alertLevel).length > 0 && (
+            <View style={styles.badgeAlert}>
+              <Text style={styles.badgeAlertText}>{products.filter(p => p.stock < alertLevel).length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.searchContainer}>
+        <View style={styles.searchBar}>
+          <Feather name="search" size={20} color="#9CA3AF" />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search products by name..."
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+        </View>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator style={{ marginTop: 40 }} size="large" color="#0EA5E9" />
+      ) : (
+        <FlatList
+          data={filteredProducts}
+          keyExtractor={item => item.id}
+          contentContainerStyle={styles.listContent}
+          renderItem={renderStockItem}
+          ListEmptyComponent={
+            <View style={styles.emptyState}>
+              <Feather name="folder-minus" size={48} color="#D1D5DB" />
+              <Text style={styles.emptyStateTitle}>
+                {activeTab === 'low' ? 'No Low Stock Items!' : 'No items found'}
+              </Text>
+              <Text style={styles.emptyStateSub}>
+                {activeTab === 'low' ? 'All your products are sufficiently stocked.' : 'Try adjusting your search.'}
+              </Text>
+            </View>
+          }
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F3F4F6' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    padding: 16,
+  },
+  backBtn: { padding: 4 },
+  headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827' },
+  tabContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#FFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabBtnActive: { borderBottomColor: '#0EA5E9' },
+  tabText: { fontSize: 14, fontWeight: '600', color: '#6B7280' },
+  tabTextActive: { color: '#0EA5E9' },
+  badgeAlert: {
+    backgroundColor: '#EF4444',
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginLeft: 6,
+  },
+  badgeAlertText: { fontSize: 10, color: '#FFF', fontWeight: 'bold' },
+  searchContainer: { backgroundColor: '#FFF', paddingHorizontal: 16, paddingVertical: 12 },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F9FAFB',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  searchInput: { flex: 1, marginLeft: 8, fontSize: 15, color: '#111827' },
+  listContent: { padding: 16, paddingBottom: 40 },
+  card: {
+    flexDirection: 'row',
+    backgroundColor: '#FFF',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 12,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  cardInfo: { flex: 1, paddingRight: 10 },
+  productName: { fontSize: 16, fontWeight: '600', color: '#1F2937', marginBottom: 4 },
+  stockHint: { fontSize: 12, color: '#6B7280' },
+  stockControl: { alignItems: 'flex-end' },
+  stockBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  stockBadge_good: { backgroundColor: '#D1FAE5' },
+  stockBadge_low: { backgroundColor: '#FEF3C7' },
+  stockBadge_out: { backgroundColor: '#FEE2E2' },
+  stockText: { fontSize: 13, fontWeight: '600' },
+  stockText_good: { color: '#059669' },
+  stockText_low: { color: '#D97706' },
+  stockText_out: { color: '#DC2626' },
+  stockEditContainer: { flexDirection: 'row', alignItems: 'center' },
+  stockInput: { borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6, width: 60, textAlign: 'center', fontSize: 14, backgroundColor: '#FFF' },
+  saveStockBtn: { backgroundColor: '#10B981', padding: 8, borderRadius: 6, marginLeft: 8 },
+  cancelStockBtn: { backgroundColor: '#F3F4F6', padding: 8, borderRadius: 6, marginLeft: 4, borderWidth: 1, borderColor: '#D1D5DB' },
+  emptyState: { alignItems: 'center', marginTop: 60 },
+  emptyStateTitle: { fontSize: 18, fontWeight: '600', color: '#374151', marginTop: 16 },
+  emptyStateSub: { fontSize: 14, color: '#6B7280', marginTop: 4, textAlign: 'center', paddingHorizontal: 20 },
+});

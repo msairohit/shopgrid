@@ -1,0 +1,15 @@
+data:
+seller login: testseller1@gmail.com, SellerTemp1!@122
+
+
+todo:
+when seller is created from admin page, we are generating a random password and showing in the UI in dev mode. but need to change that implementation and ask them to reset the password once they login.
+change 12500 total sales value in sellers/id page with real logic value
+(done)option to take photo in add medicine page not just uploading.
+(done)expiry date in products/medical-form is just a text box not date picker.
+(done)refresh is not working in selelr page after adding product.
+
+
+future impls:
+(done) keyboard is overlapping with the add new seller page data. unable to whats below the keyboard.
+face capture and aadhaar verification for new tenants or sellers.

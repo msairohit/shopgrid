@@ -1,0 +1,568 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Image, Switch, ActivityIndicator, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { decode } from 'base64-arraybuffer';
+import { supabase } from '../../../lib/supabase';
+import { useAuthStore } from '../../../store/authStore';
+
+export default function MedicineForm() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { tenant, user } = useAuthStore();
+  
+  const [loading, setLoading] = useState(false);
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [imageBase64, setImageBase64] = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    name: '',
+    brand: '',
+    generic_name: '',
+    category: 'Tablet',
+    dosage: '',
+    pack_size: '10',
+    price: '',
+    discount_pct: '0',
+    stock: '0',
+    expiry_date: '', // e.g. YYYY-MM-DD
+    prescription_required: false,
+    storage_instructions: '',
+    side_effects: '',
+    hsn_code: '',
+  });
+
+  const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [isActive, setIsActive] = useState(true);
+  const categories = ['Tablet', 'Syrup', 'Injection', 'Cream', 'Capsule', 'Drops', 'Powder', 'Other'];
+
+  useEffect(() => {
+    if (id) {
+      fetchExistingProduct();
+    }
+  }, [id]);
+
+  const fetchExistingProduct = async () => {
+    try {
+      setLoading(true);
+      const { data: productData, error: productError } = await supabase
+        .from('products')
+        .select('*')
+        .eq('id', id)
+        .single();
+      if (productError) throw productError;
+      
+      const { data: detailsData, error: detailsError } = await supabase
+        .from('medicine_details')
+        .select('*')
+        .eq('product_id', id)
+        .single();
+
+      if (productData.images && productData.images.length > 0) {
+        setImageUri(productData.images[0]);
+      }
+      setIsActive(productData.is_active);
+
+      setForm({
+        name: productData.name || '',
+        brand: detailsData?.brand || '',
+        generic_name: detailsData?.generic_name || '',
+        category: detailsData?.category || 'Tablet',
+        dosage: detailsData?.dosage || '',
+        pack_size: (detailsData?.pack_size || 10).toString(),
+        price: (productData.price || 0).toString(),
+        discount_pct: (detailsData?.discount_pct || 0).toString(),
+        stock: (productData.stock || 0).toString(),
+        expiry_date: detailsData?.expiry_date || '',
+        prescription_required: detailsData?.prescription_required || false,
+        storage_instructions: detailsData?.storage_instructions || '',
+        side_effects: detailsData?.side_effects || '',
+        hsn_code: detailsData?.hsn_code || '',
+      });
+      
+    } catch (e: any) {
+      Alert.alert('Error loading product', e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onDateChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
+    setShowDatePicker(Platform.OS === 'ios');
+    if (selectedDate && event.type === 'set') {
+      const formattedDate = selectedDate.toISOString().split('T')[0];
+      updateForm('expiry_date', formattedDate);
+    }
+  };
+
+  const handleImageOption = () => {
+    Alert.alert('Product Image', 'Select an option', [
+      { text: 'Take Photo', onPress: pickImageFromCamera },
+      { text: 'Choose from Gallery', onPress: pickImageFromLibrary },
+      { text: 'Cancel', style: 'cancel' }
+    ]);
+  };
+
+  const processImageResult = (result: ImagePicker.ImagePickerResult) => {
+    if (!result.canceled && result.assets && result.assets[0].base64) {
+      setImageUri(result.assets[0].uri);
+      setImageBase64(result.assets[0].base64);
+    }
+  };
+
+  const pickImageFromLibrary = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+      base64: true,
+    });
+    processImageResult(result);
+  };
+
+  const pickImageFromCamera = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+       Alert.alert('Permission needed', 'Camera permission is required to take photos.');
+       return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+      base64: true,
+    });
+    processImageResult(result);
+  };
+
+  const handleSave = async () => {
+    if (!form.name || !form.price || !form.stock) {
+      Alert.alert('Validation Error', 'Product Name, Price, and Stock are required.');
+      return;
+    }
+    
+    setLoading(true);
+    let publicImageUrl = null;
+
+    try {
+      // 1. Upload Image (if any)
+      if (imageBase64) {
+        const filePath = `${tenant}/${Date.now()}.jpg`;
+        const { data: uploadData, error: uploadError } = await supabase.storage
+          .from('product-images')
+          .upload(filePath, decode(imageBase64), { contentType: 'image/jpeg' });
+
+        if (uploadError) throw new Error(`Image upload failed: ${uploadError.message}`);
+        
+        const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(filePath);
+        publicImageUrl = publicUrl;
+      }
+
+      // 2. Insert or Update into `products` table
+      let productAction;
+      const productPayload: any = {
+        name: form.name,
+        price: parseFloat(form.price),
+        stock: parseInt(form.stock, 10),
+      };
+      if (publicImageUrl) {
+        productPayload.images = [publicImageUrl];
+      }
+
+      if (id) {
+        productAction = supabase.from('products').update(productPayload).eq('id', id).select('id').single();
+      } else {
+        productPayload.tenant_id = tenant;
+        productPayload.seller_id = user?.id;
+        productPayload.template_type = 'medicines';
+        productPayload.is_active = true;
+        if (!publicImageUrl && imageUri) productPayload.images = [imageUri]; // For fallback array
+        else if (!publicImageUrl) productPayload.images = [];
+
+        productAction = supabase.from('products').insert(productPayload).select('id').single();
+      }
+
+      const { data: productData, error: productError } = await productAction;
+      if (productError) throw new Error(`Failed to save product: ${productError.message}`);
+
+      // 3. Insert or Update into `medicine_details` table
+      const detailsPayload = {
+        brand: form.brand,
+        manufacturer: form.brand, // mapping brand to manufacturer as per schema if applicable
+        generic_name: form.generic_name,
+        category: form.category,
+        dosage: form.dosage,
+        pack_size: parseInt(form.pack_size, 10) || 1,
+        expiry_date: form.expiry_date || null,
+        prescription_required: form.prescription_required,
+        storage_instructions: form.storage_instructions,
+        side_effects: form.side_effects,
+        hsn_code: form.hsn_code,
+        discount_pct: parseFloat(form.discount_pct) || 0,
+      };
+
+      if (id) {
+        const { error: detailsError } = await supabase.from('medicine_details').update(detailsPayload).eq('product_id', id);
+        if (detailsError) throw new Error(`Failed to update medicine details: ${detailsError.message}`);
+      } else {
+        const { error: detailsError } = await supabase.from('medicine_details').insert({ ...detailsPayload, product_id: productData.id });
+        if (detailsError) throw new Error(`Failed to save medicine details: ${detailsError.message}`);
+      }
+
+      Alert.alert('Success', `Product ${id ? 'updated' : 'added'} successfully!`, [
+        { text: 'OK', onPress: () => router.back() }
+      ]);
+    } catch (e: any) {
+      console.error(e);
+      Alert.alert('Error', e.message || 'An error occurred while saving.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeactivateToggle = async () => {
+    try {
+      const { error } = await supabase.from('products').update({ is_active: !isActive }).eq('id', id);
+      if (error) throw error;
+      setIsActive(!isActive);
+      Alert.alert('Status updated', `Product is now ${!isActive ? 'Active' : 'Inactive'}`);
+    } catch (e: any) {
+      Alert.alert('Error', e.message);
+    }
+  };
+
+  const handleDelete = () => {
+    Alert.alert('Delete Product', 'Are you sure you want to permanently delete this product?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+          try {
+            setLoading(true);
+            const { error } = await supabase.from('products').delete().eq('id', id);
+            if (error) throw error;
+            Alert.alert('Deleted', 'Product deleted successfully', [
+              { text: 'OK', onPress: () => router.back() }
+            ]);
+          } catch (e: any) {
+            Alert.alert('Error', e.message);
+            setLoading(false);
+          }
+      }},
+    ]);
+  };
+
+  const updateForm = (key: keyof typeof form, value: string | boolean) => {
+    setForm(prev => ({ ...prev, [key]: value }));
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <View style={styles.header}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={24} color="#111827" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>{id ? 'Edit Medicine' : 'Add Medicine'}</Text>
+        <View style={{ width: 24 }} />
+      </View>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+          
+          {/* Image Upload */}
+          <View style={styles.imageSection}>
+            <TouchableOpacity style={styles.imagePlaceholder} onPress={handleImageOption}>
+              {imageUri ? (
+                <Image source={{ uri: imageUri }} style={styles.productImage} />
+              ) : (
+                <View style={styles.placeholderContent}>
+                  <Feather name="camera" size={32} color="#9CA3AF" />
+                  <Text style={styles.placeholderText}>Add Product Image</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {/* Basic Info */}
+          <Text style={styles.sectionTitle}>Basic Information</Text>
+          <View style={styles.card}>
+            <Text style={styles.label}>Product Name *</Text>
+            <TextInput style={styles.input} placeholder="e.g. Paracetamol" value={form.name} onChangeText={(t) => updateForm('name', t)} />
+
+            <View style={styles.row}>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Brand / Manufacturer</Text>
+                <TextInput style={styles.input} placeholder="e.g. GSK" value={form.brand} onChangeText={(t) => updateForm('brand', t)} />
+              </View>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Generic Name</Text>
+                <TextInput style={styles.input} placeholder="e.g. Acetaminophen" value={form.generic_name} onChangeText={(t) => updateForm('generic_name', t)} />
+              </View>
+            </View>
+
+            <Text style={styles.label}>Category</Text>
+            <TouchableOpacity style={styles.dropdownTrigger} onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}>
+              <Text style={styles.dropdownText}>{form.category}</Text>
+              <Feather name={showCategoryDropdown ? "chevron-up" : "chevron-down"} size={20} color="#6B7280" />
+            </TouchableOpacity>
+            
+            {showCategoryDropdown && (
+              <View style={styles.dropdownMenu}>
+                {categories.map(cat => (
+                  <TouchableOpacity 
+                    key={cat} 
+                    style={styles.dropdownItem} 
+                    onPress={() => { updateForm('category', cat); setShowCategoryDropdown(false); }}
+                  >
+                    <Text style={styles.dropdownItemText}>{cat}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+
+          {/* Dosage & Sizing */}
+          <Text style={styles.sectionTitle}>Dosage & Sizing</Text>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Dosage Strength</Text>
+                <TextInput style={styles.input} placeholder="e.g. 500mg" value={form.dosage} onChangeText={(t) => updateForm('dosage', t)} />
+              </View>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Pack Size</Text>
+                <TextInput style={styles.input} keyboardType="numeric" placeholder="e.g. 10" value={form.pack_size} onChangeText={(t) => updateForm('pack_size', t)} />
+              </View>
+            </View>
+          </View>
+
+          {/* Pricing & Stock */}
+          <Text style={styles.sectionTitle}>Pricing & Stock</Text>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Price per Pack (₹) *</Text>
+                <TextInput style={styles.input} keyboardType="numeric" placeholder="0.00" value={form.price} onChangeText={(t) => updateForm('price', t)} />
+              </View>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Stock Quantity *</Text>
+                <TextInput style={styles.input} keyboardType="numeric" placeholder="0" value={form.stock} onChangeText={(t) => updateForm('stock', t)} />
+              </View>
+            </View>
+            
+            <View style={styles.row}>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Discount (%)</Text>
+                <TextInput style={styles.input} keyboardType="numeric" placeholder="0" value={form.discount_pct} onChangeText={(t) => updateForm('discount_pct', t)} />
+              </View>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>HSN Code</Text>
+                <TextInput style={styles.input} placeholder="e.g. 3004" value={form.hsn_code} onChangeText={(t) => updateForm('hsn_code', t)} />
+              </View>
+            </View>
+          </View>
+
+          {/* Medical Details */}
+          <Text style={styles.sectionTitle}>Medical Details</Text>
+          <View style={styles.card}>
+            <Text style={styles.label}>Expiry Date</Text>
+            <TouchableOpacity 
+              style={[styles.input, { justifyContent: 'center' }]} 
+              onPress={() => setShowDatePicker(true)}
+            >
+              <Text style={{ color: form.expiry_date ? '#111827' : '#9CA3AF' }}>
+                {form.expiry_date || 'YYYY-MM-DD'}
+              </Text>
+            </TouchableOpacity>
+            {showDatePicker && (
+              <DateTimePicker
+                value={form.expiry_date ? new Date(form.expiry_date) : new Date()}
+                mode="date"
+                display="default"
+                onChange={onDateChange}
+                minimumDate={new Date()}
+              />
+            )}
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Prescription Required</Text>
+              <Switch 
+                value={form.prescription_required} 
+                onValueChange={(v) => updateForm('prescription_required', v)}
+                trackColor={{ false: '#D1D5DB', true: '#34D399' }}
+                thumbColor={form.prescription_required ? '#059669' : '#F3F4F6'}
+              />
+            </View>
+
+            <Text style={styles.label}>Storage Instructions</Text>
+            <TextInput style={[styles.input, styles.textArea]} placeholder="e.g. Store below 30°C in a dry place" multiline numberOfLines={2} value={form.storage_instructions} onChangeText={(t) => updateForm('storage_instructions', t)} />
+
+            <Text style={styles.label}>Side Effects</Text>
+            <TextInput style={[styles.input, styles.textArea]} placeholder="Brief side effects overview" multiline numberOfLines={3} value={form.side_effects} onChangeText={(t) => updateForm('side_effects', t)} />
+          </View>
+
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <View style={styles.footer}>
+        {id && (
+          <View style={styles.actionRow}>
+            <TouchableOpacity 
+              style={[styles.secondaryBtn, isActive ? styles.deactivateBtn : styles.reactivateBtn]} 
+              onPress={handleDeactivateToggle}
+            >
+              <Feather name={isActive ? "eye-off" : "eye"} size={18} color={isActive ? "#B91C1C" : "#047857"} style={{ marginRight: 6 }} />
+              <Text style={[styles.secondaryBtnText, isActive ? styles.deactivateText : styles.reactivateText]}>
+                {isActive ? 'Deactivate' : 'Reactivate'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[styles.secondaryBtn, styles.deleteBtn]} 
+              onPress={handleDelete}
+            >
+              <Feather name="trash-2" size={18} color="#FFF" style={{ marginRight: 6 }} />
+              <Text style={[styles.secondaryBtnText, { color: '#FFF' }]}>Delete</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={loading}>
+          {loading ? (
+            <ActivityIndicator color="#FFF" />
+          ) : (
+            <>
+              <Feather name="check" size={20} color="#FFF" style={{ marginRight: 8 }} />
+              <Text style={styles.saveBtnText}>Save Product</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F3F4F6' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  backBtn: { padding: 4 },
+  headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827' },
+  scrollContent: { padding: 16 },
+  imageSection: { alignItems: 'center', marginBottom: 20 },
+  imagePlaceholder: {
+    width: 140,
+    height: 140,
+    borderRadius: 16,
+    backgroundColor: '#E5E7EB',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#D1D5DB',
+    borderStyle: 'dashed',
+    overflow: 'hidden',
+  },
+  productImage: { width: '100%', height: '100%' },
+  placeholderContent: { alignItems: 'center' },
+  placeholderText: { marginTop: 8, fontSize: 13, color: '#6B7280', fontWeight: '500' },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#374151', marginBottom: 8, marginLeft: 4 },
+  card: {
+    backgroundColor: '#FFF',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  label: { fontSize: 13, fontWeight: '600', color: '#6B7280', marginBottom: 6 },
+  input: {
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#111827',
+    marginBottom: 16,
+  },
+  textArea: { minHeight: 80, textAlignVertical: 'top' },
+  row: { flexDirection: 'row', gap: 12 },
+  halfWidth: { flex: 1 },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  dropdownText: { fontSize: 15, color: '#111827' },
+  dropdownMenu: {
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 8,
+    marginBottom: 16,
+    marginTop: -12,
+    overflow: 'hidden',
+  },
+  dropdownItem: { padding: 12, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  dropdownItemText: { fontSize: 15, color: '#374151' },
+  switchRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    marginTop: 4,
+  },
+  switchLabel: { fontSize: 15, fontWeight: '500', color: '#374151' },
+  footer: {
+    backgroundColor: '#FFF',
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+  },
+  saveBtn: {
+    backgroundColor: '#0EA5E9',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
+  saveBtnText: { color: '#FFF', fontSize: 16, fontWeight: '700' },
+  actionRow: { flexDirection: 'row', gap: 12, marginBottom: 12 },
+  secondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  secondaryBtnText: { fontSize: 15, fontWeight: '600' },
+  deactivateBtn: { backgroundColor: '#FEE2E2', borderColor: '#FECACA' },
+  deactivateText: { color: '#B91C1C' },
+  reactivateBtn: { backgroundColor: '#D1FAE5', borderColor: '#A7F3D0' },
+  reactivateText: { color: '#047857' },
+  deleteBtn: { backgroundColor: '#EF4444', borderColor: '#DC2626' },
+});
