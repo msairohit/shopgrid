@@ -1,8 +1,8 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStore } from '../../../store/authStore';
 
@@ -16,16 +16,16 @@ export default function StockManagement() {
   const router = useRouter();
   const { tenant } = useAuthStore();
   const { filter } = useLocalSearchParams<{ filter?: string }>();
-  
+
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'low'>(filter === 'low' ? 'low' : 'all');
-  
+
   // Basic inline edit states
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
   const [editStockValue, setEditStockValue] = useState<string>('');
-  
+
   const alertLevel = 10; // Global fallback alert level for mock
 
   useFocusEffect(
@@ -35,13 +35,14 @@ export default function StockManagement() {
   );
 
   const fetchProducts = async () => {
-    if (!tenant) return;
+    if (!tenant?.id) return;
     setLoading(true);
     try {
+      const tenantId = String(tenant.id);
       const { data, error } = await supabase
         .from('products')
         .select('id, name, stock')
-        .eq('tenant_id', tenant)
+        .eq('tenant_id', tenantId)
         .order('name');
 
       if (error) throw error;
@@ -89,7 +90,7 @@ export default function StockManagement() {
 
   const renderStockItem = ({ item }: { item: Product }) => {
     const stockStatus = item.stock === 0 ? 'out' : item.stock < alertLevel ? 'low' : 'good';
-    
+
     return (
       <View style={styles.card}>
         <View style={styles.cardInfo}>
@@ -128,25 +129,27 @@ export default function StockManagement() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Stock Management</Text>
-        <View style={{ width: 24 }} />
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>Stock Management</Text>
+        </View>
+        <View style={styles.headerBtn} />
       </View>
 
       {/* Tabs */}
       <View style={styles.tabContainer}>
-        <TouchableOpacity 
-          style={[styles.tabBtn, activeTab === 'all' && styles.tabBtnActive]} 
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'all' && styles.tabBtnActive]}
           onPress={() => setActiveTab('all')}
         >
           <Text style={[styles.tabText, activeTab === 'all' && styles.tabTextActive]}>All Items</Text>
         </TouchableOpacity>
-        <TouchableOpacity 
-          style={[styles.tabBtn, activeTab === 'low' && styles.tabBtnActive]} 
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'low' && styles.tabBtnActive]}
           onPress={() => setActiveTab('low')}
         >
           <Text style={[styles.tabText, activeTab === 'low' && styles.tabTextActive]}>Low Stock Alerts</Text>
@@ -198,14 +201,35 @@ export default function StockManagement() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
+    height: 56,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: '#FFF',
-    padding: 16,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
   },
-  backBtn: { padding: 4 },
-  headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827' },
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+  },
   tabContainer: {
     flexDirection: 'row',
     backgroundColor: '#FFF',

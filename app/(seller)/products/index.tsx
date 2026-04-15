@@ -1,8 +1,8 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, TextInput, ActivityIndicator, Alert, Modal } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStore } from '../../../store/authStore';
 
@@ -18,7 +18,7 @@ type Product = {
 export default function ProductCatalogue() {
   const router = useRouter();
   const { tenant, tenantCategory } = useAuthStore();
-  
+
   const handleProductNavigation = (id?: string) => {
     let path = '/(seller)/products/medicine-form';
     if (tenantCategory === 'clothes') {
@@ -26,18 +26,18 @@ export default function ProductCatalogue() {
     } else if (tenantCategory === 'supermarket') {
       path = '/(seller)/products/supermarket-form';
     }
-    
+
     // Typecast to any to satisfy expo-router type inference with dynamic strings
     router.push((id ? `${path}?id=${id}` : path) as any);
   };
-  
+
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   // Quick stock edit state
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
   const [editStockValue, setEditStockValue] = useState<string>('');
-  
+
   useFocusEffect(
     useCallback(() => {
       fetchProducts();
@@ -45,13 +45,14 @@ export default function ProductCatalogue() {
   );
 
   const fetchProducts = async () => {
-    if (!tenant) return;
+    if (!tenant?.id) return;
     setLoading(true);
     try {
+      const tenantId = String(tenant.id);
       const { data, error } = await supabase
         .from('products')
         .select('id, name, price, stock, images, is_active')
-        .eq('tenant_id', tenant)
+        .eq('tenant_id', tenantId)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -91,20 +92,20 @@ export default function ProductCatalogue() {
   };
 
   // Filter products locally for search
-  const filteredProducts = products.filter(p => 
+  const filteredProducts = products.filter(p =>
     p.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const renderProductCard = ({ item }: { item: Product }) => {
     const alertLevel = 10; // Dummy alert level since we are joining later
     const stockStatus = item.stock === 0 ? 'out' : item.stock < alertLevel ? 'low' : 'good';
-    
+
     return (
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.card}
         onPress={() => handleProductNavigation(item.id)}
       >
-        <Image 
+        <Image
           source={item.images && item.images.length > 0 ? { uri: item.images[0] } : require('../../../assets/images/react-logo.png')} // fallback image path if no image
           style={styles.productImage}
           resizeMode="cover"
@@ -117,7 +118,7 @@ export default function ProductCatalogue() {
             )}
           </View>
           <Text style={styles.productPrice}>₹{item.price.toFixed(2)}</Text>
-          
+
           <View style={styles.stockRow}>
             {editingStockId === item.id ? (
               <View style={styles.stockEditContainer}>
@@ -151,13 +152,15 @@ export default function ProductCatalogue() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Products Catalogue</Text>
-        <TouchableOpacity style={styles.filterBtn}>
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>Products Catalogue</Text>
+        </View>
+        <TouchableOpacity style={styles.headerBtn}>
           <Feather name="sliders" size={20} color="#111827" />
         </TouchableOpacity>
       </View>
@@ -198,7 +201,7 @@ export default function ProductCatalogue() {
       )}
 
       {/* Floating Action Button */}
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.fab}
         onPress={() => handleProductNavigation()}
       >
@@ -211,17 +214,35 @@ export default function ProductCatalogue() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
+    height: 56,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: '#FFF',
-    padding: 16,
+    paddingHorizontal: 16,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E7EB',
   },
-  backBtn: { padding: 4 },
-  headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827' },
-  filterBtn: { padding: 4 },
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+  },
   searchContainer: {
     backgroundColor: '#FFF',
     paddingHorizontal: 16,

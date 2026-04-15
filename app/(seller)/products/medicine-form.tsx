@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Image, Switch, ActivityIndicator, Alert, KeyboardAvoidingView, Platform } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { decode } from 'base64-arraybuffer';
+import * as ImagePicker from 'expo-image-picker';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStore } from '../../../store/authStore';
 
@@ -13,7 +13,7 @@ export default function MedicineForm() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { tenant, user } = useAuthStore();
-  
+
   const [loading, setLoading] = useState(false);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export default function MedicineForm() {
         .eq('id', id)
         .single();
       if (productError) throw productError;
-      
+
       const { data: detailsData, error: detailsError } = await supabase
         .from('medicine_details')
         .select('*')
@@ -64,6 +64,10 @@ export default function MedicineForm() {
 
       if (productData.images && productData.images.length > 0) {
         setImageUri(productData.images[0]);
+        setImageBase64(null); // Clear base64 when loading existing image
+      } else {
+        setImageUri(null);
+        setImageBase64(null);
       }
       setIsActive(productData.is_active);
 
@@ -83,7 +87,7 @@ export default function MedicineForm() {
         side_effects: detailsData?.side_effects || '',
         hsn_code: detailsData?.hsn_code || '',
       });
-      
+
     } catch (e: any) {
       Alert.alert('Error loading product', e.message);
     } finally {
@@ -128,8 +132,8 @@ export default function MedicineForm() {
   const pickImageFromCamera = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-       Alert.alert('Permission needed', 'Camera permission is required to take photos.');
-       return;
+      Alert.alert('Permission needed', 'Camera permission is required to take photos.');
+      return;
     }
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -146,20 +150,21 @@ export default function MedicineForm() {
       Alert.alert('Validation Error', 'Product Name, Price, and Stock are required.');
       return;
     }
-    
+
     setLoading(true);
     let publicImageUrl = null;
 
     try {
       // 1. Upload Image (if any)
       if (imageBase64) {
-        const filePath = `${tenant}/${Date.now()}.jpg`;
+        const tenantId = String(tenant.id);
+        const filePath = `${tenantId}/${Date.now()}.jpg`;
         const { data: uploadData, error: uploadError } = await supabase.storage
           .from('product-images')
           .upload(filePath, decode(imageBase64), { contentType: 'image/jpeg' });
 
         if (uploadError) throw new Error(`Image upload failed: ${uploadError.message}`);
-        
+
         const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(filePath);
         publicImageUrl = publicUrl;
       }
@@ -178,8 +183,8 @@ export default function MedicineForm() {
       if (id) {
         productAction = supabase.from('products').update(productPayload).eq('id', id).select('id').single();
       } else {
-        productPayload.tenant_id = tenant;
-        productPayload.seller_id = user?.id;
+        productPayload.tenant_id = String(tenant.id);
+        productPayload.seller_id = String(user?.id);
         productPayload.template_type = 'medicines';
         productPayload.is_active = true;
         if (!publicImageUrl && imageUri) productPayload.images = [imageUri]; // For fallback array
@@ -240,7 +245,8 @@ export default function MedicineForm() {
   const handleDelete = () => {
     Alert.alert('Delete Product', 'Are you sure you want to permanently delete this product?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => {
+      {
+        text: 'Delete', style: 'destructive', onPress: async () => {
           try {
             setLoading(true);
             const { error } = await supabase.from('products').delete().eq('id', id);
@@ -252,7 +258,8 @@ export default function MedicineForm() {
             Alert.alert('Error', e.message);
             setLoading(false);
           }
-      }},
+        }
+      },
     ]);
   };
 
@@ -261,26 +268,36 @@ export default function MedicineForm() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{id ? 'Edit Medicine' : 'Add Medicine'}</Text>
-        <View style={{ width: 24 }} />
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>{id ? 'Edit Medicine' : 'Add Medicine'}</Text>
+        </View>
+        <View style={styles.headerBtn} />
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-          
+
           {/* Image Upload */}
           <View style={styles.imageSection}>
             <TouchableOpacity style={styles.imagePlaceholder} onPress={handleImageOption}>
               {imageUri ? (
-                <Image source={{ uri: imageUri }} style={styles.productImage} />
-              ) : (
+                <Image
+                  source={{ uri: imageUri }}
+                  style={styles.productImage}
+                  onError={() => {
+                    console.log('Image failed to load, showing placeholder');
+                    setImageUri(null);
+                  }}
+                />
+              ) : null}
+              {!imageUri && (
                 <View style={styles.placeholderContent}>
-                  <Feather name="camera" size={32} color="#9CA3AF" />
+                  <Feather name="camera" size={40} color="#D1D5DB" />
                   <Text style={styles.placeholderText}>Add Product Image</Text>
                 </View>
               )}
@@ -309,13 +326,13 @@ export default function MedicineForm() {
               <Text style={styles.dropdownText}>{form.category}</Text>
               <Feather name={showCategoryDropdown ? "chevron-up" : "chevron-down"} size={20} color="#6B7280" />
             </TouchableOpacity>
-            
+
             {showCategoryDropdown && (
               <View style={styles.dropdownMenu}>
                 {categories.map(cat => (
-                  <TouchableOpacity 
-                    key={cat} 
-                    style={styles.dropdownItem} 
+                  <TouchableOpacity
+                    key={cat}
+                    style={styles.dropdownItem}
                     onPress={() => { updateForm('category', cat); setShowCategoryDropdown(false); }}
                   >
                     <Text style={styles.dropdownItemText}>{cat}</Text>
@@ -353,7 +370,7 @@ export default function MedicineForm() {
                 <TextInput style={styles.input} keyboardType="numeric" placeholder="0" value={form.stock} onChangeText={(t) => updateForm('stock', t)} />
               </View>
             </View>
-            
+
             <View style={styles.row}>
               <View style={styles.halfWidth}>
                 <Text style={styles.label}>Discount (%)</Text>
@@ -370,8 +387,8 @@ export default function MedicineForm() {
           <Text style={styles.sectionTitle}>Medical Details</Text>
           <View style={styles.card}>
             <Text style={styles.label}>Expiry Date</Text>
-            <TouchableOpacity 
-              style={[styles.input, { justifyContent: 'center' }]} 
+            <TouchableOpacity
+              style={[styles.input, { justifyContent: 'center' }]}
               onPress={() => setShowDatePicker(true)}
             >
               <Text style={{ color: form.expiry_date ? '#111827' : '#9CA3AF' }}>
@@ -390,8 +407,8 @@ export default function MedicineForm() {
 
             <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>Prescription Required</Text>
-              <Switch 
-                value={form.prescription_required} 
+              <Switch
+                value={form.prescription_required}
                 onValueChange={(v) => updateForm('prescription_required', v)}
                 trackColor={{ false: '#D1D5DB', true: '#34D399' }}
                 thumbColor={form.prescription_required ? '#059669' : '#F3F4F6'}
@@ -411,8 +428,8 @@ export default function MedicineForm() {
       <View style={styles.footer}>
         {id && (
           <View style={styles.actionRow}>
-            <TouchableOpacity 
-              style={[styles.secondaryBtn, isActive ? styles.deactivateBtn : styles.reactivateBtn]} 
+            <TouchableOpacity
+              style={[styles.secondaryBtn, isActive ? styles.deactivateBtn : styles.reactivateBtn]}
               onPress={handleDeactivateToggle}
             >
               <Feather name={isActive ? "eye-off" : "eye"} size={18} color={isActive ? "#B91C1C" : "#047857"} style={{ marginRight: 6 }} />
@@ -421,8 +438,8 @@ export default function MedicineForm() {
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={[styles.secondaryBtn, styles.deleteBtn]} 
+            <TouchableOpacity
+              style={[styles.secondaryBtn, styles.deleteBtn]}
               onPress={handleDelete}
             >
               <Feather name="trash-2" size={18} color="#FFF" style={{ marginRight: 6 }} />
@@ -448,16 +465,35 @@ export default function MedicineForm() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
+    height: 56,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: '#FFF',
-    padding: 16,
+    paddingHorizontal: 16,
     borderBottomWidth: 1,
     borderBottomColor: '#E5E7EB',
   },
-  backBtn: { padding: 4 },
-  headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827' },
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+  },
   scrollContent: { padding: 16 },
   imageSection: { alignItems: 'center', marginBottom: 20 },
   imagePlaceholder: {
@@ -473,7 +509,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   productImage: { width: '100%', height: '100%' },
-  placeholderContent: { alignItems: 'center' },
+  placeholderContent: { alignItems: 'center', justifyContent: 'center', flex: 1 },
   placeholderText: { marginTop: 8, fontSize: 13, color: '#6B7280', fontWeight: '500' },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#374151', marginBottom: 8, marginLeft: 4 },
   card: {

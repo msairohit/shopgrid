@@ -98,13 +98,17 @@ export default function CreateTenant() {
   };
 
   return (
-    <ScrollView style={styles.container} keyboardShouldPersistTaps="handled">
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#2D3748" />
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={24} color="#2D3748" />
         </TouchableOpacity>
-        <Text style={styles.title}>Create New Tenant</Text>
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>Create Tenant</Text>
+        </View>
+        <View style={styles.headerBtn} />
       </View>
+      <ScrollView keyboardShouldPersistTaps="handled">
 
       <View style={styles.form}>
         <View style={styles.inputGroup}>
@@ -175,7 +179,8 @@ export default function CreateTenant() {
           )}
         </TouchableOpacity>
       </View>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -185,21 +190,33 @@ const styles = StyleSheet.create({
     backgroundColor: '#F7F9FC',
   },
   header: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 16,
     backgroundColor: '#fff',
     borderBottomWidth: 1,
     borderBottomColor: '#EDF2F7',
   },
-  backButton: {
-    padding: 4,
-    marginRight: 12,
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
     color: '#2D3748',
   },
   form: {

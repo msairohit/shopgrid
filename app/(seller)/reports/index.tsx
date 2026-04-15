@@ -1,17 +1,23 @@
-import React, { useState, useCallback, useRef } from 'react';
+import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import * as FileSystem from 'expo-file-system/legacy';
+import { useFocusEffect, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
+import React, { useCallback, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  ActivityIndicator, Alert, Modal, FlatList, Platform,
+  ActivityIndicator, Alert,
+  FlatList,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
-import { useRouter, useFocusEffect } from 'expo-router';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import ViewShot from 'react-native-view-shot';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStore } from '../../../store/authStore';
-import * as Sharing from 'expo-sharing';
-import * as FileSystem from 'expo-file-system/legacy';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -50,7 +56,7 @@ function toDateString(d: Date) {
 
 function getPresetRange(key: RangeKey, customFrom: Date, customTo: Date): { from: Date; to: Date } {
   const now = new Date();
-  
+
   if (key === 'today') {
     const from = new Date(now); from.setHours(0, 0, 0, 0);
     const to = new Date(now); to.setHours(23, 59, 59, 999);
@@ -66,7 +72,7 @@ function getPresetRange(key: RangeKey, customFrom: Date, customTo: Date): { from
     const to = new Date(now); to.setHours(23, 59, 59, 999);
     return { from, to };
   }
-  
+
   // custom
   const from = new Date(customFrom); from.setHours(0, 0, 0, 0);
   const to = new Date(customTo); to.setHours(23, 59, 59, 999);
@@ -84,7 +90,7 @@ function fmtDate(iso: string) {
 
 function fmtFull(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleString('en-IN', { 
+  return d.toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hour12: true
   });
@@ -119,17 +125,17 @@ export default function SalesReports() {
   // Range state
   const [rangeKey, setRangeKey] = useState<RangeKey>('week');
   const [customFrom, setCustomFrom] = useState(new Date(new Date().setDate(1)));
-  const [customTo, setCustomTo]   = useState(new Date());
+  const [customTo, setCustomTo] = useState(new Date());
   const [showFromPicker, setShowFromPicker] = useState(false);
   const [showToPicker, setShowToPicker] = useState(false);
 
   // Data state
-  const [loading, setLoading]       = useState(true);
-  const [exporting, setExporting]   = useState(false);
-  const [stats, setStats]           = useState<ReportStats>({ totalRevenue: 0, totalOrders: 0, avgOrderValue: 0 });
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [stats, setStats] = useState<ReportStats>({ totalRevenue: 0, totalOrders: 0, avgOrderValue: 0 });
   const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
-  const [dailyData, setDailyData]   = useState<DailyRevenue[]>([]);
-  const [allOrders, setAllOrders]   = useState<Order[]>([]);
+  const [dailyData, setDailyData] = useState<DailyRevenue[]>([]);
+  const [allOrders, setAllOrders] = useState<Order[]>([]);
 
   // Orders modals
   const [showOrders, setShowOrders] = useState(false);
@@ -147,15 +153,16 @@ export default function SalesReports() {
   );
 
   const fetchReport = async () => {
-    if (!tenant) return;
+    if (!tenant?.id) return;
     setLoading(true);
     try {
       const { from, to } = getPresetRange(rangeKey, customFrom, customTo);
+      const tenantId = String(tenant.id);
 
       const { data: orders, error: ordersErr } = await supabase
         .from('orders')
         .select('id, total, subtotal, discount_amount, discount_pct, created_at, status')
-        .eq('tenant_id', tenant)
+        .eq('tenant_id', tenantId)
         .gte('created_at', from.toISOString())
         .lte('created_at', to.toISOString())
         .order('created_at', { ascending: false });
@@ -165,12 +172,12 @@ export default function SalesReports() {
       const list = (orders ?? []) as Order[];
       setAllOrders(list);
 
-      const totalOrders  = list.length;
+      const totalOrders = list.length;
       const totalRevenue = list.reduce((s, o) => s + (o.total || 0), 0);
-      setStats({ 
-        totalRevenue, 
-        totalOrders, 
-        avgOrderValue: totalOrders > 0 ? totalRevenue / totalOrders : 0 
+      setStats({
+        totalRevenue,
+        totalOrders,
+        avgOrderValue: totalOrders > 0 ? totalRevenue / totalOrders : 0
       });
 
       setDailyData(buildDailyBuckets(list, from, to));
@@ -186,11 +193,11 @@ export default function SalesReports() {
 
         const productMap: Record<string, TopProduct> = {};
         for (const item of items ?? []) {
-          const pid  = item.product_id;
+          const pid = item.product_id;
           const name = (item.products as any)?.name ?? 'Unknown';
           if (!productMap[pid]) productMap[pid] = { product_id: pid, name, total_qty: 0, total_revenue: 0 };
-          productMap[pid].total_qty      += item.quantity ?? 0;
-          productMap[pid].total_revenue  += (item.quantity ?? 0) * (item.price_at_purchase ?? 0);
+          productMap[pid].total_qty += item.quantity ?? 0;
+          productMap[pid].total_revenue += (item.quantity ?? 0) * (item.price_at_purchase ?? 0);
         }
         setTopProducts(Object.values(productMap).sort((a, b) => b.total_qty - a.total_qty).slice(0, 5));
       } else {
@@ -217,7 +224,7 @@ export default function SalesReports() {
           products (name)
         `)
         .eq('order_id', order.id);
-      
+
       if (error) throw error;
       setOrderItems(data || []);
       setShowDetail(true);
@@ -233,10 +240,11 @@ export default function SalesReports() {
     setExporting(true);
     try {
       const { from, to } = getPresetRange(rangeKey, customFrom, customTo);
+      const tenantId = String(tenant.id);
       const { data: orders, error } = await supabase
         .from('orders')
         .select('id, total, created_at, status')
-        .eq('tenant_id', tenant)
+        .eq('tenant_id', tenantId)
         .gte('created_at', from.toISOString())
         .lte('created_at', to.toISOString())
         .order('created_at', { ascending: false });
@@ -244,13 +252,13 @@ export default function SalesReports() {
       if (error) throw error;
 
       const header = 'Order ID,Date,Status,Total (INR)\n';
-      const rows   = (orders ?? [])
+      const rows = (orders ?? [])
         .map(o => `${o.id},${fmtFull(o.created_at)},${o.status},${(o.total ?? 0).toFixed(2)}`)
         .join('\n');
       const csv = header + rows;
 
       const fileName = `shopgrid_report_${rangeKey}_${Date.now()}.csv`;
-      const fileUri  = `${FileSystem.cacheDirectory}${fileName}`;
+      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
       await FileSystem.writeAsStringAsync(fileUri, csv, { encoding: 'utf8' as any });
 
       if (await Sharing.isAvailableAsync()) {
@@ -280,19 +288,19 @@ export default function SalesReports() {
 
   const getRangeLabel = () => {
     if (rangeKey === 'today') return 'Today';
-    if (rangeKey === 'week')  return 'This Week';
+    if (rangeKey === 'week') return 'This Week';
     if (rangeKey === 'month') return 'This Month';
     return `${toDateString(customFrom)} → ${toDateString(customTo)}`;
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>
-        <View style={{ flex: 1 }}>
+        <View style={styles.titleContainer}>
           <Text style={styles.headerTitle}>Sales Reports</Text>
           <Text style={styles.headerSub}>{getRangeLabel()}</Text>
         </View>
@@ -302,7 +310,7 @@ export default function SalesReports() {
           disabled={exporting}
         >
           {exporting ? <ActivityIndicator size="small" color="#FFF" /> : (
-            <><Feather name="download" size={15} color="#FFF" /><Text style={styles.exportBtnText}>CSV</Text></>
+            <Feather name="download" size={18} color="#FFF" />
           )}
         </TouchableOpacity>
       </View>
@@ -331,9 +339,9 @@ export default function SalesReports() {
             <Text style={styles.datePickerLabel}>From</Text>
             <Text style={styles.datePickerValue}>{toDateString(customFrom)}</Text>
           </TouchableOpacity>
-          
+
           <View style={{ paddingBottom: 10 }}><Feather name="arrow-right" size={16} color="#9CA3AF" /></View>
-          
+
           <TouchableOpacity style={styles.datePickerBtn} onPress={() => setShowToPicker(true)}>
             <Text style={styles.datePickerLabel}>To</Text>
             <Text style={styles.datePickerValue}>{toDateString(customTo)}</Text>
@@ -398,7 +406,7 @@ export default function SalesReports() {
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingBottom: 4, gap: 6, paddingHorizontal: 4 }}>
                     {dailyData.map((d, i) => {
-                      const h = Math.max(4, (d.revenue / Math.max(...dailyData.map(d=>d.revenue), 1)) * 120);
+                      const h = Math.max(4, (d.revenue / Math.max(...dailyData.map(d => d.revenue), 1)) * 120);
                       return (
                         <View key={i} style={{ alignItems: 'center', width: 38 }}>
                           {d.revenue > 0 && <Text style={{ fontSize: 9, color: '#6B7280', marginBottom: 2 }}>{d.revenue >= 1000 ? `${(d.revenue / 1000).toFixed(1)}k` : d.revenue.toFixed(0)}</Text>}
@@ -540,12 +548,45 @@ export default function SalesReports() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
-  header: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF', padding: 16, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  backBtn: { padding: 4, marginRight: 12 },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
-  headerSub: { fontSize: 12, color: '#6B7280', marginTop: 1 },
-  exportBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0EA5E9', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10 },
-  exportBtnText: { color: '#FFF', fontWeight: '700', fontSize: 13 },
+  header: {
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFF',
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  headerSub: { fontSize: 11, color: '#6B7280', marginTop: 1 },
+  exportBtn: {
+    width: 40,
+    height: 40,
+    backgroundColor: '#0EA5E9',
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rangeBar: { backgroundColor: '#FFF', paddingHorizontal: 16, paddingBottom: 12, paddingTop: 8, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
   rangeChip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: '#E5E7EB' },
   rangeChipActive: { backgroundColor: '#0EA5E9', borderColor: '#0EA5E9' },

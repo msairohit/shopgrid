@@ -107,6 +107,7 @@ assets/            ← images, fonts, icons
 -- Core
 tenants             → id, name, category_type, logo_url, address, is_active, created_at
 users               → id, email, role, tenant_id, full_name, phone, avatar_url, is_active, created_at
+user_addresses      → id, user_id, name, phone, address_line1, address_line2, city, state, pincode, is_default, created_at
 feature_flags       → id, user_id, flag_name, is_enabled, updated_at
 
 -- Products
@@ -215,7 +216,7 @@ sync_log            → id, table_name, record_id, operation, payload(jsonb), sy
 ## 🔄 Order Status Flow
 
 ```
-Placed → Packed → Shipped → Delivered
+Placed → Packed → Shipped → Out for Delivery → Delivered
 ```
 - Seller updates status manually
 - Customer sees live status in tracking screen
@@ -442,7 +443,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-026 — Delivery Agent Management
+### ✅ F-026 — Delivery Agent Management
 **What to build:**
 - Screen: `app/(admin)/delivery-agents/index.tsx` — list agents, filter by tenant
   - Active/inactive badge, phone number
@@ -594,14 +595,14 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-039 — Seller Order Management (Online Orders)
+### ✅ F-039 — Seller Order Management (Online Orders)
 **What to build:**
 - Screen: `app/(seller)/orders/index.tsx`
 - List online orders from customers for this tenant
 - Tabs: Pending, Packed, Shipped, Delivered, All
 - Each order card: order ID, customer name, item count, total, time placed
 - Tap order → detail screen: items, customer info, delivery address
-- Update status buttons: `Mark as Packed`, `Mark as Shipped`, `Mark as Delivered`
+- Update status buttons: `Mark as Packed`, `Mark as Shipped`, `Mark as Out for Delivery`, `Mark as Delivered`
 - Assign delivery agent dropdown (from `delivery_agents` table)
 - Updates Supabase and sends status update visible to customer
 
@@ -637,7 +638,7 @@ Create these stores in `store/`:
 
 ## PHASE 4 — Customer Module
 
-### 🔲 F-050 — Customer Home / Storefront
+### ✅ F-050 — Customer Home / Storefront
 **What to build:**
 - Screen: `app/(customer)/home.tsx`
 - Header: tenant logo + shop name (from `authStore.tenant`)
@@ -649,7 +650,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-051 — Product Search & Filters
+### ✅ F-051 — Product Search & Filters
 **What to build:**
 - Screen: `app/(customer)/search.tsx`
 - Search input (query against product name, brand, category)
@@ -664,7 +665,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-052 — Product Detail Page — Medicines
+### ✅ F-052 — Product Detail Page — Medicines
 **What to build:**
 - Screen: `app/(customer)/product/[id].tsx` (detects template type)
 - Product image (full width)
@@ -679,7 +680,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-053 — Product Detail Page — Clothes
+### 🔄 F-053 — Product Detail Page — Clothes
 **What to build:**
 - Same screen `app/(customer)/product/[id].tsx` (template branch)
 - Image carousel (swipe through up to 5 images)
@@ -693,7 +694,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-054 — Product Detail Page — Supermarket
+### 🔄 F-054 — Product Detail Page — Supermarket
 **What to build:**
 - Same screen `app/(customer)/product/[id].tsx` (template branch)
 - Product image
@@ -709,7 +710,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-055 — Cart
+### ✅ F-055 — Cart
 **What to build:**
 - Screen: `app/(customer)/cart.tsx`
 - List of cart items: image, name, variant (size/color if clothes), price, qty stepper, remove button
@@ -721,7 +722,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-056 — Wishlist
+### ✅ F-056 — Wishlist
 **What to build:**
 - Screen: `app/(customer)/wishlist.tsx`
 - Guard: check `can_access_wishlist` feature flag; if disabled show "Feature not available" screen
@@ -732,7 +733,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-057 — Checkout
+### ✅ F-057 — Checkout
 **What to build:**
 - Screen: `app/(customer)/checkout.tsx`
 - Delivery address section:
@@ -746,7 +747,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-058 — Order Confirmation Screen
+### ✅ F-058 — Order Confirmation Screen
 **What to build:**
 - Screen: `app/(customer)/orders/confirmation.tsx`
 - Success illustration + "Order Placed!" heading
@@ -758,7 +759,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-059 — Order History
+### ✅ F-059 — Order History
 **What to build:**
 - Screen: `app/(customer)/orders/index.tsx`
 - List all orders for current customer (from Supabase)
@@ -768,7 +769,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-060 — Order Tracking
+### ✅ F-060 — Order Tracking
 **What to build:**
 - Screen: `app/(customer)/orders/[id].tsx`
 - Status stepper UI: `Placed → Packed → Shipped → Delivered` (highlight current step)
@@ -779,18 +780,18 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-061 — Customer Profile
+### ✅ F-061 — Customer Profile
 **What to build:**
 - Screen: `app/(customer)/profile/index.tsx`
-- Edit name, phone
-- Saved addresses list: add, edit, delete, set as default
-- Change password
-- Order History shortcut link
-- Logout button
+- Edit name, phone (✅)
+- Saved addresses list: add, edit, delete, set as default (✅)
+- Change password (pending)
+- Order History shortcut link (✅)
+- Logout button (✅)
 
 ---
 
-### 🔲 F-062 — Notifications (Basic)
+### 🔄 F-062 — Notifications (Basic)
 **What to build:**
 - Screen: `app/(customer)/notifications.tsx`
 - In-app notification list stored in Supabase `notifications` table (simple: user_id, title, body, read, created_at)

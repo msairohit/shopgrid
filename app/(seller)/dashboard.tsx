@@ -1,10 +1,10 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MaterialIcons, Ionicons, Feather } from '@expo/vector-icons';
-import { useRouter, useFocusEffect } from 'expo-router';
-import { useAuthStore } from '../../store/authStore';
 import { supabase } from '../../lib/supabase';
+import { useAuthStore } from '../../store/authStore';
 
 interface DashboardStats {
   todaySales: number;
@@ -29,7 +29,7 @@ interface RecentOrder {
 
 export default function SellerDashboard() {
   const router = useRouter();
-  const { tenant, tenantCategory, user } = useAuthStore();
+  const { tenant, user, tenantCategory } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<DashboardStats>({
     todaySales: 0,
@@ -44,18 +44,29 @@ export default function SellerDashboard() {
   useFocusEffect(
     useCallback(() => {
       fetchDashboardData();
-    }, [tenant])
+    }, [tenant, user])
   );
 
   const fetchDashboardData = async () => {
-    if (!tenant) return;
+    if (!tenant?.id || !user?.id) {
+      console.log('Missing tenant or user data');
+      return;
+    }
+    const tenantId = String(tenant.id);
+    const sellerId = String(user.id);
+
     setLoading(true);
     try {
-      // 1. Fetch total products and low stock count
-      const { data: products } = await supabase
+      // 1. Fetch total products and low stock count for THIS SELLER
+      const { data: products, error: productsError } = await supabase
         .from('products')
         .select('id, name, stock')
-        .eq('tenant_id', tenant);
+        .eq('tenant_id', tenantId)
+        .eq('seller_id', sellerId);
+
+      if (productsError) {
+        console.error('Products query error:', productsError);
+      }
 
       if (products) {
         const totalProducts = products.length;
@@ -64,39 +75,81 @@ export default function SellerDashboard() {
         setLowStockItems(lowStock.map(p => ({ ...p, alert_level: 10 })).slice(0, 5));
       }
 
-      // 2. Fetch pending orders
-      const { data: pendingOrders } = await supabase
+      // 2. Fetch pending orders for THIS SELLER
+      // Join order_items and products to ensure we only count orders containing this seller's items
+      const { data: pOrders, error: oErr } = await supabase
         .from('orders')
-        .select('id')
-        .eq('tenant_id', tenant)
-        .in('status', ['Placed', 'Packed', 'Shipped']);
+        .select(`
+          id,
+          order_items!inner(
+            products!inner(seller_id)
+          )
+        `)
+        .eq('tenant_id', tenantId)
+        .eq('order_items.products.seller_id', sellerId)
+        .in('status', ['Placed', 'Packed', 'Shipped', 'Out for Delivery']);
 
-      if (pendingOrders) {
-        setStats(prev => ({ ...prev, pendingOrders: pendingOrders.length }));
+      if (oErr) {
+        console.error('Orders query error:', oErr);
       }
 
-      // 3. Fetch today's sales and recent orders
+      if (pOrders) {
+        const uniqueOrderCount = new Set(pOrders.map(o => o.id)).size;
+        setStats(prev => ({ ...prev, pendingOrders: uniqueOrderCount }));
+      }
+
+      // 3. Fetch today's sales specifically for THIS SELLER'S products
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      
-      const { data: allToday } = await supabase
-        .from('orders')
-        .select('total')
-        .eq('tenant_id', tenant)
-        .gte('created_at', today.toISOString());
+
+      const { data: sItems, error: sErr } = await supabase
+        .from('order_items')
+        .select(`
+          price_at_purchase,
+          quantity,
+          orders!inner(created_at, status, total, subtotal),
+          products!inner(seller_id)
+        `)
+        .eq('products.seller_id', sellerId)
+        .gte('orders.created_at', today.toISOString())
+        .neq('orders.status', 'cancelled');
+
+      if (sErr) {
+        console.error('Today sales query error:', sErr);
+      }
 
       const { data: recent, error: recentErr } = await supabase
         .from('orders')
-        .select('id, total, subtotal, discount_amount, created_at, status')
-        .eq('tenant_id', tenant)
+        .select(`
+          id, total, subtotal, discount_amount, created_at, status,
+          order_items!inner(products!inner(seller_id))
+        `)
+        .eq('tenant_id', tenantId)
+        .eq('order_items.products.seller_id', sellerId)
         .order('created_at', { ascending: false })
         .limit(5);
 
-      if (allToday) {
-        const todaySales = allToday.reduce((sum, order) => sum + (order.total || 0), 0);
+      if (recentErr) {
+        console.error('Recent orders query error:', recentErr);
+      }
+
+      if (sItems) {
+        // Calculate proportional sales accounting for order-level discounts
+        const todaySales = sItems.reduce((sum, item) => {
+          const order = item.orders as any;
+          const lineTotal = item.price_at_purchase * item.quantity;
+          
+          // Apply order-level discount ratio if available
+          const ratio = (order.subtotal && order.subtotal > 0) 
+            ? (order.total / order.subtotal) 
+            : 1;
+            
+          return sum + (lineTotal * ratio);
+        }, 0);
+        
         setStats(prev => ({ ...prev, todaySales }));
       }
-      
+
       if (recent) {
         setRecentOrders(recent);
       }
@@ -144,14 +197,16 @@ export default function SellerDashboard() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.welcomeText}>Hello, {user?.full_name || 'Seller'} 👋</Text>
-          <Text style={styles.subtitleText}>ShopGrid Seller Dashboard</Text>
+        <View style={styles.headerLeft}>
+          {/* Placeholder */}
         </View>
-        <TouchableOpacity style={styles.profileBtn} onPress={() => router.push('/(seller)/settings')}>
-          <MaterialIcons name="account-circle" size={32} color="#0EA5E9" />
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>Seller Dashboard</Text>
+        </View>
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.push('/(seller)/settings')}>
+          <MaterialIcons name="account-circle" size={28} color="#0EA5E9" />
         </TouchableOpacity>
       </View>
 
@@ -201,7 +256,7 @@ export default function SellerDashboard() {
             </View>
 
             <View style={styles.grid}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.card}
                 onPress={() => router.push('/(seller)/orders?filter=today')}
               >
@@ -213,7 +268,7 @@ export default function SellerDashboard() {
                 <Text style={styles.tapHint}>View Today's List</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.card}
                 onPress={() => router.push('/(seller)/orders?filter=pending')}
               >
@@ -225,7 +280,7 @@ export default function SellerDashboard() {
                 <Text style={styles.tapHint}>Mange Fulfillment</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.card}
                 onPress={() => router.push('/(seller)/stock?filter=low')}
               >
@@ -236,7 +291,7 @@ export default function SellerDashboard() {
                 <Text style={styles.cardValue}>{stats.lowStockItems}</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.card}
                 onPress={() => router.push('/(seller)/products')}
               >
@@ -278,7 +333,7 @@ export default function SellerDashboard() {
                 <Text style={styles.emptyStateText}>All items are adequately stocked!</Text>
               </View>
             )}
-            
+
             {/* Recent Orders */}
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Recent Orders</Text>
@@ -286,12 +341,12 @@ export default function SellerDashboard() {
                 <Text style={styles.seeAll}>View All</Text>
               </TouchableOpacity>
             </View>
-            
+
             {recentOrders.length > 0 ? (
               <View style={styles.listContainer}>
                 {recentOrders.map((order, index) => (
-                  <TouchableOpacity 
-                    key={order.id} 
+                  <TouchableOpacity
+                    key={order.id}
                     style={[styles.listItem, index === recentOrders.length - 1 && { borderBottomWidth: 0 }]}
                     onPress={() => router.push('/(seller)/orders')}
                   >
@@ -301,8 +356,16 @@ export default function SellerDashboard() {
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={styles.orderAmount}>₹{order.total.toLocaleString()}</Text>
-                      <View style={[styles.statusMiniBadge, { backgroundColor: order.status === 'completed' ? '#D1FAE5' : '#FEF3C7' }]}>
-                        <Text style={[styles.statusMiniText, { color: order.status === 'completed' ? '#059669' : '#D97706' }]}>{order.status}</Text>
+                      <View style={[styles.statusMiniBadge, { 
+                        backgroundColor: order.status === 'completed' || order.status === 'Delivered' ? '#D1FAE5' : 
+                                       order.status === 'Placed' ? '#DBEAFE' : 
+                                       order.status === 'Out for Delivery' ? '#FFEDD5' : '#FEF3C7' 
+                      }]}>
+                        <Text style={[styles.statusMiniText, { 
+                          color: order.status === 'completed' || order.status === 'Delivered' ? '#059669' : 
+                                 order.status === 'Placed' ? '#2563EB' : 
+                                 order.status === 'Out for Delivery' ? '#EA580C' : '#D97706' 
+                        }]}>{order.status}</Text>
                       </View>
                     </View>
                   </TouchableOpacity>
@@ -329,25 +392,39 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F4F6',
   },
   header: {
-    paddingInline: 20,
-    paddingBlock: 16,
+    height: 56,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    paddingHorizontal: 16,
     backgroundColor: '#FFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
   },
-  welcomeText: {
-    fontSize: 24,
-    fontWeight: '700',
+  headerLeft: {
+    width: 40,
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
     color: '#111827',
   },
-  subtitleText: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginTop: 2,
-  },
-  profileBtn: {
-    padding: 4,
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#F0F9FF',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   syncBanner: {
     flexDirection: 'row',

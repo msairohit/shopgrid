@@ -1,16 +1,23 @@
-import React, { useState, useCallback, useRef } from 'react';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
+import React, { useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
-  TextInput, ActivityIndicator, Alert, ScrollView,
-  KeyboardAvoidingView, Platform, Modal
+  ActivityIndicator, Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter, useFocusEffect } from 'expo-router';
+import ViewShot from 'react-native-view-shot';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStore } from '../../../store/authStore';
-import ViewShot from 'react-native-view-shot';
-import * as Sharing from 'expo-sharing';
 
 type Product = {
   id: string;
@@ -65,10 +72,11 @@ export default function BillingPOS() {
   const searchProducts = async (q: string) => {
     setSearching(true);
     try {
+      const tenantId = String(tenant.id);
       const { data, error } = await supabase
         .from('products')
         .select('id, name, price, stock, images')
-        .eq('tenant_id', tenant)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .ilike('name', `%${q}%`)
         .limit(8);
@@ -153,11 +161,12 @@ export default function BillingPOS() {
     if (!promoCode.trim()) return;
     setPromoChecking(true);
     try {
+      const tenantId = String(tenant.id);
       const { data, error } = await supabase
         .from('promo_codes')
         .select('*')
         .eq('code', promoCode.trim().toUpperCase())
-        .eq('tenant_id', tenant)
+        .eq('tenant_id', tenantId)
         .eq('is_active', true)
         .single();
 
@@ -187,6 +196,9 @@ export default function BillingPOS() {
   const promoDiscountAmount = (subtotal - globalDiscountAmount) * promoDiscount / 100;
   const total = subtotal - globalDiscountAmount - promoDiscountAmount;
 
+  const itemsGrossTotal = billItems.reduce((sum, i) => sum + (i.product.price * i.qty), 0);
+  const totalDiscountAmount = itemsGrossTotal - total;
+
   const handleConfirmSale = async () => {
     if (billItems.length === 0) {
       Alert.alert('Empty Bill', 'Please add at least one product.');
@@ -194,12 +206,17 @@ export default function BillingPOS() {
     }
     setConfirmingSale(true);
     try {
+      if (!tenant?.id || !user?.id) {
+        Alert.alert('Error', 'Tenant or user information is missing.');
+        setConfirmingSale(false);
+        return;
+      }
       // 1. Create order using proper columns
       const { data: order, error: orderError } = await supabase
         .from('orders')
         .insert({
-          tenant_id: tenant,
-          customer_id: user?.id,
+          tenant_id: String(tenant.id),
+          customer_id: String(user.id),
           status: 'completed',
           subtotal: parseFloat(subtotal.toFixed(2)),
           discount_amount: parseFloat((globalDiscountAmount + promoDiscountAmount).toFixed(2)),
@@ -261,6 +278,7 @@ export default function BillingPOS() {
         globalDiscountAmount,
         globalDiscountPct: parseFloat(globalDiscount) || 0,
         promoDiscountAmount,
+        totalDiscountAmount,
       });
       setShowReceipt(true);
     } catch (e: any) {
@@ -298,18 +316,18 @@ export default function BillingPOS() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#111827" />
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={24} color="#111827" />
         </TouchableOpacity>
-        <View>
+        <View style={styles.titleContainer}>
           <Text style={styles.headerTitle}>POS Billing</Text>
-          <Text style={styles.headerSub}>{billItems.length} item{billItems.length !== 1 ? 's' : ''} in bill</Text>
+          <Text style={styles.headerSub}>{billItems.length} item{billItems.length !== 1 ? 's' : ''}</Text>
         </View>
         <TouchableOpacity
-          style={styles.clearBtn}
+          style={[styles.headerBtn, { backgroundColor: '#FEF2F2' }]}
           onPress={() => {
             if (billItems.length > 0) {
               Alert.alert('Clear Bill', 'Remove all items?', [
@@ -319,7 +337,7 @@ export default function BillingPOS() {
             }
           }}
         >
-          <Feather name="trash-2" size={20} color={billItems.length > 0 ? '#EF4444' : '#D1D5DB'} />
+          <Feather name="trash-2" size={18} color={billItems.length > 0 ? '#EF4444' : '#D1D5DB'} />
         </TouchableOpacity>
       </View>
 
@@ -386,7 +404,14 @@ export default function BillingPOS() {
                       <Feather name="x" size={18} color="#EF4444" />
                     </TouchableOpacity>
                   </View>
-                  <Text style={styles.billItemUnit}>₹{item.product.price.toFixed(2)} / unit</Text>
+                  <View style={styles.rateContainer}>
+                    <Text style={styles.billItemUnit}>Rate: ₹{item.product.price.toFixed(2)}</Text>
+                    {item.discount_pct > 0 && (
+                      <Text style={styles.discountedRateUnit}>
+                        → Disc: ₹{(item.product.price * (1 - item.discount_pct / 100)).toFixed(2)}
+                      </Text>
+                    )}
+                  </View>
 
                   <View style={styles.billCardBottom}>
                     <View style={styles.qtyControl}>
@@ -475,6 +500,10 @@ export default function BillingPOS() {
                   </View>
                 )}
                 <View style={styles.divider} />
+                <View style={[styles.summaryRow, { marginBottom: 4 }]}>
+                  <Text style={[styles.summaryLabel, { color: '#059669', fontWeight: '600' }]}>Total Savings</Text>
+                  <Text style={[styles.summaryValue, { color: '#059669', fontWeight: '700' }]}>-₹{totalDiscountAmount.toFixed(2)}</Text>
+                </View>
                 <View style={styles.summaryRow}>
                   <Text style={styles.totalLabel}>TOTAL</Text>
                   <Text style={styles.totalValue}>₹{total.toFixed(2)}</Text>
@@ -566,6 +595,10 @@ export default function BillingPOS() {
                 )}
                 <View style={styles.divider} />
                 <View style={styles.summaryRow}>
+                  <Text style={[styles.summaryLabel, { color: '#059669', fontWeight: '600' }]}>Total Savings</Text>
+                  <Text style={[styles.summaryValue, { color: '#059669', fontWeight: '700' }]}>-₹{completedOrder?.totalDiscountAmount?.toFixed(2)}</Text>
+                </View>
+                <View style={styles.summaryRow}>
                   <Text style={styles.totalLabel}>TOTAL PAID</Text>
                   <Text style={styles.totalValue}>₹{completedOrder?.total?.toFixed(2)}</Text>
                 </View>
@@ -595,14 +628,34 @@ export default function BillingPOS() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F3F4F6' },
   header: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: '#FFF', padding: 16,
-    borderBottomWidth: 1, borderBottomColor: '#E5E7EB',
+    height: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFF',
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
   },
-  backBtn: { padding: 4, marginRight: 12 },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
-  headerSub: { fontSize: 13, color: '#6B7280', marginTop: 1 },
-  clearBtn: { marginLeft: 'auto', padding: 4 },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#F9FAFB',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 18, fontWeight: '800', color: '#111827' },
+  headerSub: { fontSize: 11, color: '#6B7280', marginTop: 1 },
 
   searchSection: { backgroundColor: '#FFF', padding: 12, zIndex: 10 },
   searchBar: {
@@ -639,7 +692,9 @@ const styles = StyleSheet.create({
   },
   billCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 },
   billItemName: { fontSize: 15, fontWeight: '600', color: '#1F2937', flex: 1, marginRight: 8 },
-  billItemUnit: { fontSize: 13, color: '#6B7280', marginBottom: 10 },
+  billItemUnit: { fontSize: 13, color: '#6B7280' },
+  rateContainer: { flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 6 },
+  discountedRateUnit: { fontSize: 13, color: '#059669', fontWeight: '600' },
   billCardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 
   qtyControl: { flexDirection: 'row', alignItems: 'center', gap: 8 },

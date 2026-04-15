@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Image, RefreshControl } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../../lib/supabase';
@@ -74,15 +75,19 @@ export default function SellersList() {
   );
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Seller Management</Text>
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={24} color="#2D3748" />
+        </TouchableOpacity>
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>Sellers</Text>
+        </View>
         <TouchableOpacity 
           style={styles.addButton}
           onPress={() => router.push('/sellers/create' as any)}
         >
-          <Ionicons name="person-add" size={20} color="#fff" />
-          <Text style={styles.addButtonText}>Add Seller</Text>
+          <Ionicons name="person-add" size={18} color="#fff" />
         </TouchableOpacity>
       </View>
 
@@ -105,24 +110,50 @@ export default function SellersList() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         />
       )}
-    </View>
+      </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F7F9FC' },
   header: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 16, paddingVertical: 16, backgroundColor: '#fff',
-    borderBottomWidth: 1, borderBottomColor: '#EDF2F7',
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EDF2F7',
   },
-  title: { fontSize: 24, fontWeight: '700', color: '#2D3748' },
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#2D3748',
+  },
   addButton: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#0066FF',
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8,
+    width: 40,
+    height: 40,
+    backgroundColor: '#0066FF',
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  addButtonText: { color: '#fff', fontWeight: '600', marginLeft: 6 },
-  loader: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   listContainer: { padding: 16, paddingBottom: 100 },
   card: {
     backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 12,

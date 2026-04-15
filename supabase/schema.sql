@@ -28,6 +28,20 @@ CREATE TABLE users (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
 
+CREATE TABLE user_addresses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    address_line1 TEXT NOT NULL,
+    address_line2 TEXT,
+    city TEXT NOT NULL,
+    state TEXT NOT NULL,
+    pincode TEXT NOT NULL,
+    is_default BOOLEAN DEFAULT false,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
 CREATE TABLE feature_flags (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -190,9 +204,21 @@ CREATE TABLE sync_log (
     device_id TEXT NOT NULL
 );
 
+CREATE TABLE notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    type TEXT, -- 'order_status', 'wishlist_stock', etc.
+    data JSONB DEFAULT '{}'::jsonb,
+    read BOOLEAN DEFAULT false,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);
+
 -- 3. Enable Row Level Security (RLS)
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_addresses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE feature_flags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE medicine_details ENABLE ROW LEVEL SECURITY;
@@ -206,6 +232,7 @@ ALTER TABLE wishlist ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_agents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_tracking ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sync_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 
 -- 4. RLS Helper Functions
 CREATE OR REPLACE FUNCTION get_user_role() RETURNS text AS $$
@@ -226,6 +253,10 @@ CREATE POLICY "Users can view their own tenant" ON tenants FOR SELECT USING (id 
 CREATE POLICY "Admins have full access to users" ON users FOR ALL USING (get_user_role() = 'admin');
 CREATE POLICY "Users can view users in their tenant" ON users FOR SELECT USING (tenant_id = get_user_tenant());
 CREATE POLICY "Users can view and update their own profile" ON users FOR ALL USING (id = auth.uid());
+
+-- user_addresses
+CREATE POLICY "Admins have full access to user addresses" ON user_addresses FOR ALL USING (get_user_role() = 'admin');
+CREATE POLICY "Users can manage their own addresses" ON user_addresses FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 -- feature_flags
 CREATE POLICY "Admins have full access to feature flags" ON feature_flags FOR ALL USING (get_user_role() = 'admin');
@@ -282,6 +313,9 @@ CREATE POLICY "Customers can view their order delivery tracking" ON delivery_tra
 CREATE POLICY "Sellers can create sync logs" ON sync_log FOR INSERT WITH CHECK (get_user_role() = 'seller');
 CREATE POLICY "Admins have full access to sync log" ON sync_log FOR ALL USING (get_user_role() = 'admin');
 
+-- notifications
+CREATE POLICY "Users can manage their own notifications" ON notifications FOR ALL USING (user_id = auth.uid());
+
 -- 6. Trigger for updated_at
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$
 BEGIN
@@ -298,9 +332,17 @@ CREATE TRIGGER feature_flags_updated_at BEFORE UPDATE ON feature_flags FOR EACH 
 -- 7. Seed Data Instructions:
 -- Create a user via Supabase Auth UI (Authentication > Add User) first, copy their new UUID, and paste here:
 /*
-INSERT INTO tenants (id, name, category_type) VALUES 
-('11111111-1111-1111-1111-111111111111', 'Sample Supermarket', 'supermarket');
-
 INSERT INTO users (id, email, role, tenant_id, full_name) VALUES 
 ('REPLACE_WITH_YOUR_NEW_USER_UUID', 'admin@shopgrid.com', 'admin', '11111111-1111-1111-1111-111111111111', 'System Admin');
 */
+
+-- 8. Enable Realtime
+-- This adds the notifications table to the standard Supabase Realtime publication
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    CREATE PUBLICATION supabase_realtime;
+  END IF;
+END $$;
+
+ALTER PUBLICATION supabase_realtime ADD TABLE notifications;

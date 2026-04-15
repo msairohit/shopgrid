@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Image } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import { decode } from 'base64-arraybuffer';
+import * as ImagePicker from 'expo-image-picker';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 
 interface TenantStats {
@@ -18,7 +19,7 @@ export default function EditTenant() {
   const router = useRouter();
 
   const [name, setName] = useState('');
-  const [categoryType, setCategoryType] = useState('supermarket'); 
+  const [categoryType, setCategoryType] = useState('supermarket');
   const [address, setAddress] = useState('');
   const [logoUri, setLogoUri] = useState<string | null>(null);
   const [logoBase64, setLogoBase64] = useState<string | null>(null);
@@ -43,7 +44,7 @@ export default function EditTenant() {
         .select('*')
         .eq('id', id)
         .single();
-        
+
       if (error) throw error;
       if (data) {
         setName(data.name || '');
@@ -77,10 +78,10 @@ export default function EditTenant() {
 
   const generateUUID = () => {
     let d = new Date().getTime();
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-        let r = (d + Math.random()*16)%16 | 0;
-        d = Math.floor(d/16);
-        return (c=='x' ? r : (r&0x3|0x8)).toString(16);
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      let r = (d + Math.random() * 16) % 16 | 0;
+      d = Math.floor(d / 16);
+      return (c == 'x' ? r : (r & 0x3 | 0x8)).toString(16);
     });
   }
 
@@ -98,13 +99,13 @@ export default function EditTenant() {
       if (logoUri && !logoUri.startsWith('http') && logoBase64) {
         const ext = logoUri.substring(logoUri.lastIndexOf('.') + 1);
         const fileName = `${generateUUID()}.${ext}`;
-        
+
         const { error: uploadError } = await supabase.storage
           .from('product-images')
           .upload(`tenant-logos/${fileName}`, decode(logoBase64), {
             contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`,
           });
-          
+
         if (uploadError) {
           console.error("Logo upload failed: ", uploadError);
           throw new Error("Logo upload failed: " + uploadError.message);
@@ -128,7 +129,7 @@ export default function EditTenant() {
         .eq('id', id);
 
       if (error) throw error;
-      
+
       Alert.alert('Success', 'Tenant updated securely.', [
         { text: 'OK', onPress: () => router.back() }
       ]);
@@ -146,8 +147,8 @@ export default function EditTenant() {
       "Are you sure you want to delete this tenant completely?",
       [
         { text: "Cancel", style: "cancel" },
-        { 
-          text: "Delete", 
+        {
+          text: "Delete",
           style: "destructive",
           onPress: async () => {
             setLoading(true);
@@ -191,111 +192,116 @@ export default function EditTenant() {
   }
 
   return (
-    <ScrollView style={styles.container} keyboardShouldPersistTaps="handled">
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#2D3748" />
+        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={24} color="#2D3748" />
         </TouchableOpacity>
-        <Text style={styles.title}>Edit Tenant</Text>
+        <View style={styles.titleContainer}>
+          <Text style={styles.headerTitle}>Edit Tenant</Text>
+        </View>
+        <View style={styles.headerBtn} />
       </View>
+      <ScrollView keyboardShouldPersistTaps="handled">
 
-      <View style={styles.statsSection}>
-        <Text style={styles.statsTitle}>Analytics Overview</Text>
-        <View style={styles.statsGrid}>
-          <View style={styles.statBox}>
-            <Text style={styles.statVal}>{stats.sellerCount}</Text>
-            <Text style={styles.statLbl}>Sellers</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statVal}>{stats.customerCount}</Text>
-            <Text style={styles.statLbl}>Customers</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={styles.statVal}>{stats.totalOrders}</Text>
-            <Text style={styles.statLbl}>Orders</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={[styles.statVal, {color: '#00C853'}]}>₹{stats.revenue.toLocaleString()}</Text>
-            <Text style={styles.statLbl}>Revenue</Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.form}>
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Tenant Name</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-          />
-        </View>
-
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Category Type</Text>
-          <View style={styles.chipContainer}>
-            {categories.map((cat) => (
-              <TouchableOpacity
-                key={cat}
-                style={[styles.chip, categoryType === cat && styles.chipActive]}
-                onPress={() => setCategoryType(cat)}
-              >
-                <Text style={[styles.chipText, categoryType === cat && styles.chipTextActive]}>
-                  {cat.charAt(0).toUpperCase() + cat.slice(1)}
-                </Text>
-              </TouchableOpacity>
-            ))}
+        <View style={styles.statsSection}>
+          <Text style={styles.statsTitle}>Analytics Overview</Text>
+          <View style={styles.statsGrid}>
+            <View style={styles.statBox}>
+              <Text style={styles.statVal}>{stats.sellerCount}</Text>
+              <Text style={styles.statLbl}>Sellers</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statVal}>{stats.customerCount}</Text>
+              <Text style={styles.statLbl}>Customers</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statVal}>{stats.totalOrders}</Text>
+              <Text style={styles.statLbl}>Orders</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={[styles.statVal, { color: '#00C853' }]}>₹{stats.revenue.toLocaleString()}</Text>
+              <Text style={styles.statLbl}>Revenue</Text>
+            </View>
           </View>
         </View>
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Address</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            value={address}
-            onChangeText={setAddress}
-            multiline
-            numberOfLines={3}
-            textAlignVertical="top"
-          />
-        </View>
+        <View style={styles.form}>
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Tenant Name</Text>
+            <TextInput
+              style={styles.input}
+              value={name}
+              onChangeText={setName}
+            />
+          </View>
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Logo</Text>
-          <TouchableOpacity style={[styles.imagePicker, logoUri && styles.imagePickerNoBorder]} onPress={pickImage}>
-            {logoUri ? (
-              <Image source={{ uri: logoUri }} style={{ width: '100%', height: '100%', borderRadius: 12 }} resizeMode="cover" />
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Category Type</Text>
+            <View style={styles.chipContainer}>
+              {categories.map((cat) => (
+                <TouchableOpacity
+                  key={cat}
+                  style={[styles.chip, categoryType === cat && styles.chipActive]}
+                  onPress={() => setCategoryType(cat)}
+                >
+                  <Text style={[styles.chipText, categoryType === cat && styles.chipTextActive]}>
+                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Address</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              value={address}
+              onChangeText={setAddress}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Logo</Text>
+            <TouchableOpacity style={[styles.imagePicker, logoUri && styles.imagePickerNoBorder]} onPress={pickImage}>
+              {logoUri ? (
+                <Image source={{ uri: logoUri }} style={{ width: '100%', height: '100%', borderRadius: 12 }} resizeMode="cover" />
+              ) : (
+                <View style={styles.imageEmptyState}>
+                  <Ionicons name="image-outline" size={32} color="#A0AEC0" />
+                  <Text style={styles.imageEmptyText}>Tap to select an image</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.submitButton, loading && styles.submitButtonDisabled]}
+            onPress={handleUpdate}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color="#fff" />
             ) : (
-              <View style={styles.imageEmptyState}>
-                <Ionicons name="image-outline" size={32} color="#A0AEC0" />
-                <Text style={styles.imageEmptyText}>Tap to select an image</Text>
-              </View>
+              <Text style={styles.submitButtonText}>Save Changes</Text>
             )}
           </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.deleteButton}
+            onPress={handleDelete}
+            disabled={loading}
+          >
+            <Ionicons name="trash-outline" size={20} color="#E53E3E" style={{ marginRight: 6 }} />
+            <Text style={styles.deleteButtonText}>Delete Tenant</Text>
+          </TouchableOpacity>
         </View>
-
-        <TouchableOpacity 
-          style={[styles.submitButton, loading && styles.submitButtonDisabled]} 
-          onPress={handleUpdate}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.submitButtonText}>Save Changes</Text>
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity 
-          style={styles.deleteButton} 
-          onPress={handleDelete}
-          disabled={loading}
-        >
-          <Ionicons name="trash-outline" size={20} color="#E53E3E" style={{ marginRight: 6 }} />
-          <Text style={styles.deleteButtonText}>Delete Tenant</Text>
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -303,18 +309,42 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F7F9FC' },
   centered: { justifyContent: 'center', alignItems: 'center' },
   header: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 16,
-    backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#EDF2F7',
+    height: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EDF2F7',
   },
-  backButton: { padding: 4, marginRight: 12 },
-  title: { fontSize: 20, fontWeight: '700', color: '#2D3748' },
+  headerBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#2D3748',
+  },
   statsSection: {
     padding: 16, backgroundColor: '#fff', marginBottom: 8,
     borderBottomWidth: 1, borderBottomColor: '#E2E8F0',
   },
   statsTitle: { fontSize: 16, fontWeight: '700', color: '#4A5568', marginBottom: 12 },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  statBox: { width: '48%', backgroundColor: '#F7FAFC', borderRadius: 8, padding: 12, marginBottom: 8, alignItems: 'center'},
+  statBox: { width: '48%', backgroundColor: '#F7FAFC', borderRadius: 8, padding: 12, marginBottom: 8, alignItems: 'center' },
   statVal: { fontSize: 20, fontWeight: '800', color: '#2D3748', marginBottom: 4 },
   statLbl: { fontSize: 12, color: '#718096', fontWeight: '500' },
   form: { padding: 20 },

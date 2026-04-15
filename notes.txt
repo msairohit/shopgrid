@@ -13,3 +13,8 @@ change 12500 total sales value in sellers/id page with real logic value
 future impls:
 (done) keyboard is overlapping with the add new seller page data. unable to whats below the keyboard.
 face capture and aadhaar verification for new tenants or sellers.
+multiple images for single product
+on customer dashboard, need to add attractive ads or corousal to showcase the app.
+add an ai chat as well where user can tell their issues and ai will suggest the medicines. can use free openrouter for ai interaction. (should show mandatory disclaimer when using this feature.) 
+when we click on product image, it should open in fullscreen.
+mark as delivered should be in the hands of delivery agents and not seller. add a detailed page to upload proof, otp and then valdiate and update delivered.

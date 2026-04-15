@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Modal, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
@@ -164,7 +165,17 @@ export default function AdminDashboard() {
   );
 
   return (
-    <View style={{ flex: 1 }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#fff' }} edges={['top']}>
+        <View style={styles.header}>
+          <View style={styles.titleContainer}>
+            <Text style={styles.headerTitle}>Admin Dashboard</Text>
+          </View>
+          <View style={styles.headerLeft} />
+          <TouchableOpacity style={styles.headerBtn} onPress={() => router.push('/(admin)/sellers' as any)}>
+            <Ionicons name="settings-outline" size={22} color="#0066FF" />
+          </TouchableOpacity>
+        </View>
+
       <ScrollView 
         style={styles.container} 
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -208,6 +219,7 @@ export default function AdminDashboard() {
             <NavCard title="Sellers" icon="people" bgColor="#00C853" onPress={() => router.push('/(admin)/sellers')} />
             <NavCard title="Customers" icon="people-outline" bgColor="#FF9100" onPress={() => router.push('/(admin)/customers')} />
             <NavCard title="Orders" icon="cart" bgColor="#AA00FF" onPress={() => router.push('/(admin)/orders')} />
+            <NavCard title="Agents" icon="speedometer" bgColor="#10B981" onPress={() => router.push('/(admin)/delivery-agents' as any)} />
             <NavCard title="Features" icon="flag" bgColor="#FF3D00" onPress={() => router.push('/(admin)/feature-flags')} />
             <NavCard title="Promos" icon="pricetag" bgColor="#2962FF" onPress={() => router.push('/(admin)/promo-codes')} />
             <NavCard title="Settings" icon="settings" bgColor="#607D8B" onPress={() => router.push('/(admin)/settings')} />
@@ -314,7 +326,7 @@ export default function AdminDashboard() {
       {loadingDetail && (
         <View style={modalStyles.loaderOverlay}><ActivityIndicator size="large" color="#FFF" /></View>
       )}
-    </View>
+      </SafeAreaView>
   );
 }
 
@@ -322,6 +334,42 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F7F9FC',
+  },
+  header: {
+    height: 56,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#EDF2F7',
+  },
+  headerLeft: {
+    width: 40,
+  },
+  titleContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#1A202C',
+    letterSpacing: 0.3,
+  },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    backgroundColor: '#EBF4FF',
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   loader: {
     marginVertical: 40,

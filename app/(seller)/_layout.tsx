@@ -2,10 +2,10 @@ import { Stack } from 'expo-router';
 
 export default function SellerLayout() {
   return (
-    <Stack>
-      <Stack.Screen name="dashboard" options={{ title: 'Seller Dashboard', headerShown: false }} />
-      <Stack.Screen name="reports/index" options={{ title: 'Sales Reports', headerShown: false }} />
-      <Stack.Screen name="orders/index" options={{ title: 'All Orders', headerShown: false }} />
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="dashboard" />
+      <Stack.Screen name="reports/index" />
+      <Stack.Screen name="orders/index" />
     </Stack>
   );
 }
