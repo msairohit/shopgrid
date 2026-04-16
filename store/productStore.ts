@@ -10,6 +10,7 @@ export interface Product {
   template_type: 'medicines' | 'clothes' | 'supermarket';
   category?: string;
   discount_pct?: number;
+  mrp?: number;
   is_active: boolean;
   tenant_id: string;
   seller_id: string;
@@ -75,6 +76,7 @@ export const useProductStore = create<ProductState>((set, get) => ({
         category: categoryDetails?.category,
         brand: categoryDetails?.brand,
         discount_pct: categoryDetails?.discount_pct || product.discount_pct || 0,
+        mrp: categoryDetails?.mrp || product.price,
         details: categoryDetails,
       };
 
@@ -160,19 +162,19 @@ export const useProductStore = create<ProductState>((set, get) => ({
 
         const [medicineDetails, clothesDetails, supermarketDetails] = await Promise.all([
           medicineIds.length > 0
-            ? supabase.from('medicine_details').select('product_id, category, discount_pct, brand').in('product_id', medicineIds)
+            ? supabase.from('medicine_details').select('product_id, category, discount_pct, brand, mrp').in('product_id', medicineIds)
             : Promise.resolve({ data: [] }),
           clothesIds.length > 0
-            ? supabase.from('clothes_details').select('product_id, category, discount_pct, brand').in('product_id', clothesIds)
+            ? supabase.from('clothes_details').select('product_id, category, discount_pct, brand, mrp').in('product_id', clothesIds)
             : Promise.resolve({ data: [] }),
           supermarketIds.length > 0
-            ? supabase.from('supermarket_details').select('product_id, category, discount_pct, brand').in('product_id', supermarketIds)
+            ? supabase.from('supermarket_details').select('product_id, category, discount_pct, brand, mrp').in('product_id', supermarketIds)
             : Promise.resolve({ data: [] }),
         ]);
 
-        const medicineMap = new Map((medicineDetails.data || []).map((m: any) => [m.product_id, { category: m.category, discount_pct: m.discount_pct, brand: m.brand }]));
-        const clothesMap = new Map((clothesDetails.data || []).map((c: any) => [c.product_id, { category: c.category, discount_pct: c.discount_pct, brand: c.brand }]));
-        const supermarketMap = new Map((supermarketDetails.data || []).map((s: any) => [s.product_id, { category: s.category, discount_pct: s.discount_pct, brand: s.brand }]));
+        const medicineMap = new Map((medicineDetails.data || []).map((m: any) => [m.product_id, { category: m.category, discount_pct: m.discount_pct, brand: m.brand, mrp: m.mrp }]));
+        const clothesMap = new Map((clothesDetails.data || []).map((c: any) => [c.product_id, { category: c.category, discount_pct: c.discount_pct, brand: c.brand, mrp: c.mrp }]));
+        const supermarketMap = new Map((supermarketDetails.data || []).map((s: any) => [s.product_id, { category: s.category, discount_pct: s.discount_pct, brand: s.brand, mrp: s.mrp }]));
 
         for (const product of data) {
           let extra: any;
@@ -190,6 +192,7 @@ export const useProductStore = create<ProductState>((set, get) => ({
             category: extra?.category,
             brand: extra?.brand,
             discount_pct: extra?.discount_pct || product.discount_pct || 0,
+            mrp: extra?.mrp || product.price,
           });
         }
       }

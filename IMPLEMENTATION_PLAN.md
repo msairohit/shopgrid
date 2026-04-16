@@ -232,7 +232,7 @@ Placed → Packed → Shipped → Out for Delivery → Delivered
 
 ## PHASE 0 — Project Setup & Architecture
 
-### 🔲 F-000 — Expo Project Initialization
+### ✅ F-000 — Expo Project Initialization
 **What to build:**
 - Init Expo project with TypeScript template
 - Configure Expo Router (file-based navigation)
@@ -323,7 +323,7 @@ Create these stores in `store/`:
 ### 🔲 F-011 — Customer Registration Screen
 **What to build:**
 - Screen: `app/(auth)/register.tsx`
-- Fields: Full Name, Email, Phone, Password, Confirm Password, Tenant Code
+- Fields: Full Name, Email, Phone, Password, Confirm Password, Tenant Code (drop down from DB lsit)
 - Tenant code validates against `tenants` table (must be active)
 - On submit: create Supabase auth user + insert into `users` table with role = `customer`
 - Trigger email verification (Supabase built-in)
@@ -519,7 +519,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-033 — Add / Edit Product — Clothes Template
+### ✅ F-033 — Add / Edit Product — Clothes Template
 **What to build:**
 - Screen: `app/(seller)/products/clothes-form.tsx`
 - Form with all clothes fields (from template above)

@@ -13,6 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuthStore } from '../../store/authStore';
 import { useNotificationStore, Notification } from '../../store/notificationStore';
+import { useProductStore } from '../../store/productStore';
+import { navigateToProduct } from '@/utils/navigation';
 import { useRouter } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns'; // Wait, I don't have date-fns, I'll write a simple formatter
 
@@ -73,7 +75,10 @@ export default function NotificationsScreen() {
         if (notification.type === 'order_status' && notification.data?.order_id) {
             router.push(`/orders/${notification.data.order_id}`);
         } else if (notification.type === 'wishlist_stock' && notification.data?.product_id) {
-            router.push(`/product/${notification.data.product_id}`);
+            const productId = notification.data.product_id;
+            useProductStore.getState().fetchProductById(productId).then(product => {
+                navigateToProduct(productId, product?.template_type);
+            });
         }
     };
 

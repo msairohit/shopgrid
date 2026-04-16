@@ -1,5 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { navigateToProduct } from '@/utils/navigation';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -84,14 +85,14 @@ export default function CartScreen() {
 
     const renderCartItem = ({ item }: { item: CartItem }) => {
         const hasDiscount = item.discount_pct && item.discount_pct > 0;
-        const originalPrice = hasDiscount ? item.price / (1 - item.discount_pct! / 100) : item.price;
+        const originalPrice = hasDiscount ? (item.mrp || (item.price / (1 - item.discount_pct! / 100))) : item.price;
         const itemSavings = (originalPrice - item.price) * item.quantity;
 
         return (
             <TouchableOpacity 
                 style={styles.card} 
                 activeOpacity={0.8}
-                onPress={() => router.push(`/product/${item.product_id}`)}
+                onPress={() => navigateToProduct(item.product_id, item.template_type)}
             >
                 {item.image_url ? (
                     <Image source={{ uri: item.image_url }} style={styles.itemImage} />

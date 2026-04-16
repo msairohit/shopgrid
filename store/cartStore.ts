@@ -11,6 +11,8 @@ export interface CartItem {
   brand?: string;
   variant?: any;
   discount_pct?: number;
+  mrp?: number;
+  template_type?: string;
 }
 
 interface CartState {
@@ -34,7 +36,7 @@ const calculateTotals = (items: CartItem[]) => {
     total += itemTotal;
     
     if (item.discount_pct && item.discount_pct > 0) {
-      const originalPrice = item.price / (1 - item.discount_pct / 100);
+      const originalPrice = item.mrp || (item.price / (1 - item.discount_pct / 100));
       totalSavings += (originalPrice - item.price) * item.quantity;
     }
   });
@@ -75,14 +77,14 @@ export const useCartStore = create<CartState>((set, get) => ({
         const productIds = cartData.map((item: any) => item.product_id);
         
         const [medicines, clothes, supermarket] = await Promise.all([
-          supabase.from('medicine_details').select('product_id, discount_pct, brand').in('product_id', productIds),
-          supabase.from('clothes_details').select('product_id, discount_pct, brand').in('product_id', productIds),
-          supabase.from('supermarket_details').select('product_id, discount_pct, brand').in('product_id', productIds),
+          supabase.from('medicine_details').select('product_id, discount_pct, brand, mrp').in('product_id', productIds),
+          supabase.from('clothes_details').select('product_id, discount_pct, brand, mrp').in('product_id', productIds),
+          supabase.from('supermarket_details').select('product_id, discount_pct, brand, mrp').in('product_id', productIds),
         ]);
 
         const discountMap = new Map();
         [...(medicines.data || []), ...(clothes.data || []), ...(supermarket.data || [])].forEach((d: any) => {
-          discountMap.set(d.product_id, { discount_pct: d.discount_pct, brand: d.brand });
+          discountMap.set(d.product_id, { discount_pct: d.discount_pct, brand: d.brand, mrp: d.mrp });
         });
 
         const enrichedItems: CartItem[] = cartData.map((item: any) => {
@@ -97,6 +99,8 @@ export const useCartStore = create<CartState>((set, get) => ({
             variant: item.variant,
             discount_pct: extra?.discount_pct || 0,
             brand: extra?.brand,
+            mrp: extra?.mrp,
+            template_type: item.products.template_type,
           };
         });
 

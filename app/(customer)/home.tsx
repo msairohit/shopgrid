@@ -4,6 +4,7 @@ import { ProductCard } from '@/components/common/ProductCard';
 import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
 import { useProductStore } from '@/store/productStore';
+import { navigateToProduct } from '@/utils/navigation';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -30,7 +31,7 @@ export default function HomeScreen() {
     const [hasMoreProducts, setHasMoreProducts] = useState(true);
 
     const insets = useSafeAreaInsets();
-    const { tenant } = useAuthStore();
+    const { user, tenant } = useAuthStore();
     const { products, loading, error, fetchProducts, setFilters } = useProductStore();
 
     // Fetch products on mount and when tenant changes
@@ -99,12 +100,12 @@ export default function HomeScreen() {
         }
     }, [pageOffset, loading, hasMoreProducts, tenant, fetchProducts]);
 
+
     // Handle product press
     const handleProductPress = useCallback((productId: string) => {
-        router.push(`/product/${productId}`);
-    }, []);
-
-    const { user } = useAuthStore();
+        const product = products.find(p => p.id === productId);
+        navigateToProduct(productId, product?.template_type);
+    }, [products]);
     const { addItem } = useCartStore();
 
     // Handle add to cart

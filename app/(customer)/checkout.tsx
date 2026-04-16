@@ -63,6 +63,7 @@ export default function CheckoutScreen() {
                 const { data, error } = await supabase
                     .from('user_addresses')
                     .select('*')
+                    .eq('user_id', user.id)
                     .order('is_default', { ascending: false })
                     .order('created_at', { ascending: false });
                 
@@ -121,8 +122,8 @@ export default function CheckoutScreen() {
             deliveryAddress = {
                 name,
                 phone,
-                address: addressLine1,
-                address2: newAddress.addressLine2,
+                address_line1: addressLine1,
+                address_line2: newAddress.addressLine2,
                 city,
                 state,
                 pincode
@@ -136,8 +137,8 @@ export default function CheckoutScreen() {
             deliveryAddress = {
                 name: selected.name,
                 phone: selected.phone,
-                address: selected.addressLine1,
-                address2: selected.addressLine2,
+                address_line1: selected.addressLine1,
+                address_line2: selected.addressLine2,
                 city: selected.city,
                 state: selected.state,
                 pincode: selected.pincode
@@ -154,8 +155,8 @@ export default function CheckoutScreen() {
                         user_id: user.id,
                         name: deliveryAddress.name,
                         phone: deliveryAddress.phone,
-                        address_line1: deliveryAddress.address,
-                        address_line2: deliveryAddress.address2,
+                        address_line1: deliveryAddress.address_line1,
+                        address_line2: deliveryAddress.address_line2,
                         city: deliveryAddress.city,
                         state: deliveryAddress.state,
                         pincode: deliveryAddress.pincode,

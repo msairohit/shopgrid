@@ -120,8 +120,8 @@ export default function OrderConfirmationScreen() {
                     <View style={styles.addressCard}>
                         <Text style={styles.addressName}>{order?.delivery_address?.name}</Text>
                         <Text style={styles.addressText}>
-                            {order?.delivery_address?.address}, 
-                            {order?.delivery_address?.address2 ? ' ' + order?.delivery_address?.address2 + ',' : ''}
+                            {order?.delivery_address?.address_line1}, 
+                            {order?.delivery_address?.address_line2 ? ' ' + order?.delivery_address?.address_line2 + ',' : ''}
                             {'\n'}{order?.delivery_address?.city}, {order?.delivery_address?.state} - {order?.delivery_address?.pincode}
                         </Text>
                         <Text style={styles.addressPhone}>Phone: {order?.delivery_address?.phone}</Text>

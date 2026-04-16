@@ -2,6 +2,7 @@ import { ProductCard } from '@/components/common/ProductCard';
 import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
 import { useWishlistStore, WishlistItem } from '@/store/wishlistStore';
+import { navigateToProduct } from '@/utils/navigation';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect } from 'react';
@@ -28,8 +29,8 @@ export default function WishlistScreen() {
         }
     }, [user?.id]);
 
-    const handleProductPress = (productId: string) => {
-        router.push(`/product/${productId}`);
+    const handleProductPress = (item: WishlistItem) => {
+        navigateToProduct(item.product_id, item.template_type);
     };
 
     const handleAddToCart = (item: WishlistItem) => {
@@ -94,8 +95,8 @@ export default function WishlistScreen() {
                                 name: item.name,
                                 price: item.price,
                                 images: item.image_url ? [item.image_url] : [],
-                                stock: 99, // Assume in stock for wishlist display
-                                template_type: 'medicines', // Proxy type for display
+                                stock: 99, 
+                                template_type: item.template_type || 'medicines' as any,
                                 discount_pct: item.discount_pct,
                                 is_active: true,
                                 tenant_id: '',
@@ -103,7 +104,7 @@ export default function WishlistScreen() {
                                 created_at: '',
                                 updated_at: '',
                             } as any}
-                            onPress={() => handleProductPress(item.product_id)}
+                            onPress={() => handleProductPress(item)}
                             onAddToCart={() => handleAddToCart(item)}
                         />
                     </View>

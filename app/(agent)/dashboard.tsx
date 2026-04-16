@@ -223,7 +223,7 @@ export default function AgentDashboard() {
       
       <View style={styles.addressInfo}>
         <Feather name="map-pin" size={14} color="#6B7280" />
-        <Text style={styles.addressText} numberOfLines={1}>{item.delivery_address?.address || 'N/A'}</Text>
+        <Text style={styles.addressText} numberOfLines={1}>{item.delivery_address?.address_line1 || 'N/A'}</Text>
       </View>
 
       <View style={styles.orderFooter}>
@@ -303,7 +303,7 @@ export default function AgentDashboard() {
                   <Text style={styles.sectionLabel}>DELIVERY ADDRESS</Text>
                   <Text style={styles.addressDetail}>
                     {selectedOrder.delivery_address?.name}{"\n"}
-                    {selectedOrder.delivery_address?.address}{"\n"}
+                    {selectedOrder.delivery_address?.address_line1}{"\n"}
                     {selectedOrder.delivery_address?.city}, {selectedOrder.delivery_address?.state} - {selectedOrder.delivery_address?.pincode}
                   </Text>
                 </View>

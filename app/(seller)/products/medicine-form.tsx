@@ -78,7 +78,7 @@ export default function MedicineForm() {
         category: detailsData?.category || 'Tablet',
         dosage: detailsData?.dosage || '',
         pack_size: (detailsData?.pack_size || 10).toString(),
-        price: (productData.price || 0).toString(),
+        price: (detailsData?.mrp || productData.price || 0).toString(),
         discount_pct: (detailsData?.discount_pct || 0).toString(),
         stock: (productData.stock || 0).toString(),
         expiry_date: detailsData?.expiry_date || '',
@@ -170,10 +170,14 @@ export default function MedicineForm() {
       }
 
       // 2. Insert or Update into `products` table
+      const mrp = parseFloat(form.price);
+      const discountPct = parseFloat(form.discount_pct) || 0;
+      const sellPrice = mrp * (1 - discountPct / 100);
+
       let productAction;
       const productPayload: any = {
         name: form.name,
-        price: parseFloat(form.price),
+        price: sellPrice, // Save sell price in main table
         stock: parseInt(form.stock, 10),
       };
       if (publicImageUrl) {
@@ -209,7 +213,8 @@ export default function MedicineForm() {
         storage_instructions: form.storage_instructions,
         side_effects: form.side_effects,
         hsn_code: form.hsn_code,
-        discount_pct: parseFloat(form.discount_pct) || 0,
+        discount_pct: discountPct,
+        mrp: mrp,
       };
 
       if (id) {

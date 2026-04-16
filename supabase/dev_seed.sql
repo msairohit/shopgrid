@@ -92,9 +92,9 @@ VALUES
   ('55555555-5555-5555-5555-555555555551', '44444444-4444-4444-4444-444444444441', '11111111-1111-1111-1111-111111111111', 'medicines', 'Aspirin 500mg', 150.00, 100, ARRAY['https://via.placeholder.com/300x300/ef4444/ffffff?text=Aspirin'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO medicine_details (product_id, brand, generic_name, category, dosage, pack_size, expiry_date, prescription_required, storage_instructions, side_effects, hsn_code, discount_pct, manufacturer)
+INSERT INTO medicine_details (product_id, brand, generic_name, category, dosage, pack_size, expiry_date, prescription_required, storage_instructions, side_effects, hsn_code, discount_pct, mrp, manufacturer)
 VALUES 
-  ('55555555-5555-5555-5555-555555555551', 'Bayer', 'Acetylsalicylic Acid', 'tablet', '500mg', 10, '2026-12-31', false, 'Store in cool, dry place', 'Gastric irritation, allergies', '3004', 10, 'Bayer India')
+  ('55555555-5555-5555-5555-555555555551', 'Bayer', 'Acetylsalicylic Acid', 'tablet', '500mg', 10, '2026-12-31', false, 'Store in cool, dry place', 'Gastric irritation, allergies', '3004', 10, 166.67, 'Bayer India')
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Product 2: Cough Syrup
@@ -103,9 +103,9 @@ VALUES
   ('55555555-5555-5555-5555-555555555552', '44444444-4444-4444-4444-444444444441', '11111111-1111-1111-1111-111111111111', 'medicines', 'Honey Cough Syrup 200ml', 250.00, 50, ARRAY['https://via.placeholder.com/300x300/10b981/ffffff?text=Cough+Syrup'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO medicine_details (product_id, brand, generic_name, category, dosage, pack_size, expiry_date, prescription_required, storage_instructions, side_effects, hsn_code, discount_pct, manufacturer)
+INSERT INTO medicine_details (product_id, brand, generic_name, category, dosage, pack_size, expiry_date, prescription_required, storage_instructions, side_effects, hsn_code, discount_pct, mrp, manufacturer)
 VALUES 
-  ('55555555-5555-5555-5555-555555555552', 'Dr. Morepen', 'Honey + Herbs', 'syrup', '200ml', 1, '2026-09-30', false, 'Keep away from direct sunlight', 'Mild drowsiness', '3004', 15, 'Dr. Morepen')
+  ('55555555-5555-5555-5555-555555555552', 'Dr. Morepen', 'Honey + Herbs', 'syrup', '200ml', 1, '2026-09-30', false, 'Keep away from direct sunlight', 'Mild drowsiness', '3004', 15, 294.12, 'Dr. Morepen')
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Product 3: Vitamin D Injection
@@ -114,55 +114,55 @@ VALUES
   ('55555555-5555-5555-5555-555555555553', '44444444-4444-4444-4444-444444444441', '11111111-1111-1111-1111-111111111111', 'medicines', 'Vitamin D3 Injection', 800.00, 25, ARRAY['https://via.placeholder.com/300x300/3b82f6/ffffff?text=Vitamin+D3'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO medicine_details (product_id, brand, generic_name, category, dosage, pack_size, expiry_date, prescription_required, storage_instructions, side_effects, hsn_code, discount_pct, manufacturer)
+INSERT INTO medicine_details (product_id, brand, generic_name, category, dosage, pack_size, expiry_date, prescription_required, storage_instructions, side_effects, hsn_code, discount_pct, mrp, manufacturer)
 VALUES 
-  ('55555555-5555-5555-5555-555555555553', 'Cipla', 'Vitamin D3', 'injection', '60,000 IU', 1, '2026-08-31', true, 'Refrigerate at 2-8°C', 'Nausea, headache', '3002', 5, 'Cipla Ltd')
+  ('55555555-5555-5555-5555-555555555553', 'Cipla', 'Vitamin D3', 'injection', '60,000 IU', 1, '2026-08-31', true, 'Refrigerate at 2-8°C', 'Nausea, headache', '3002', 5, 842.11, 'Cipla Ltd')
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Step 7: Create Products - TrendSetter (Clothes)
 -- Product 1: Blue T-Shirt
 INSERT INTO products (id, tenant_id, seller_id, template_type, name, price, stock, images, is_active, created_at, updated_at)
 VALUES 
-  ('66666666-6666-6666-6666-666666666661', '44444444-4444-4444-4444-444444444442', '22222222-2222-2222-2222-222222222222', 'clothes', 'Blue Cotton T-Shirt', 599.00, 200, ARRAY['https://via.placeholder.com/300x300/2563eb/ffffff?text=T-Shirt'], true, NOW(), NOW())
+  ('66666666-6666-6666-6666-666666666661', '44444444-4444-4444-4444-444444444442', '22222222-2222-2222-2222-222222222222', 'clothes', 'Blue Cotton T-Shirt', 509.00, 200, ARRAY['https://via.placeholder.com/300x300/2563eb/ffffff?text=T-Shirt'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO clothes_details (product_id, brand, category, gender, fabric, sizes, colors, stock_matrix, discounted_price, care_instructions, country_of_origin, hsn_code, tags)
+INSERT INTO clothes_details (product_id, brand, category, gender, fabric, sizes, colors, stock_matrix, discounted_price, discount_pct, mrp, care_instructions, country_of_origin, hsn_code, tags)
 VALUES 
-  ('66666666-6666-6666-6666-666666666661', 'Urban Fashion', 'shirt', 'unisex', '100% Cotton', ARRAY['XS', 'S', 'M', 'L', 'XL', 'XXL'], ARRAY['Blue', 'White', 'Black'], '{"XS": {"Blue": 20, "White": 15, "Black": 10}, "S": {"Blue": 30, "White": 25, "Black": 20}, "M": {"Blue": 40, "White": 35, "Black": 30}, "L": {"Blue": 35, "White": 30, "Black": 25}, "XL": {"Blue": 25, "White": 20, "Black": 15}, "XXL": {"Blue": 15, "White": 10, "Black": 8}}'::jsonb, 509.00, 'Machine wash cold', 'India', '6204', ARRAY['casual', 'summer', 'everyday'])
+  ('66666666-6666-6666-6666-666666666661', 'Urban Fashion', 'shirt', 'unisex', '100% Cotton', ARRAY['XS', 'S', 'M', 'L', 'XL', 'XXL'], ARRAY['Blue', 'White', 'Black'], '{"XS": {"Blue": 20, "White": 15, "Black": 10}, "S": {"Blue": 30, "White": 25, "Black": 20}, "M": {"Blue": 40, "White": 35, "Black": 30}, "L": {"Blue": 35, "White": 30, "Black": 25}, "XL": {"Blue": 25, "White": 20, "Black": 15}, "XXL": {"Blue": 15, "White": 10, "Black": 8}}'::jsonb, 509.00, 15, 599.00, 'Machine wash cold', 'India', '6204', ARRAY['casual', 'summer', 'everyday'])
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Product 2: Jeans
 INSERT INTO products (id, tenant_id, seller_id, template_type, name, price, stock, images, is_active, created_at, updated_at)
 VALUES 
-  ('66666666-6666-6666-6666-666666666662', '44444444-4444-4444-4444-444444444442', '22222222-2222-2222-2222-222222222222', 'clothes', 'Classic Blue Jeans', 1299.00, 100, ARRAY['https://via.placeholder.com/300x300/1f2937/ffffff?text=Jeans'], true, NOW(), NOW())
+  ('66666666-6666-6666-6666-666666666662', '44444444-4444-4444-4444-444444444442', '22222222-2222-2222-2222-222222222222', 'clothes', 'Classic Blue Jeans', 1169.00, 100, ARRAY['https://via.placeholder.com/300x300/1f2937/ffffff?text=Jeans'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO clothes_details (product_id, brand, category, gender, fabric, sizes, colors, stock_matrix, discounted_price, care_instructions, country_of_origin, hsn_code, tags)
+INSERT INTO clothes_details (product_id, brand, category, gender, fabric, sizes, colors, stock_matrix, discounted_price, discount_pct, mrp, care_instructions, country_of_origin, hsn_code, tags)
 VALUES 
-  ('66666666-6666-6666-6666-666666666662', 'Denim Pro', 'jeans', 'unisex', '98% Cotton, 2% Spandex', ARRAY['28', '30', '32', '34', '36', '38'], ARRAY['Dark Blue', 'Light Blue', 'Black'], '{"28": {"DarkBlue": 10, "LightBlue": 8, "Black": 5}, "30": {"DarkBlue": 15, "LightBlue": 12, "Black": 8}, "32": {"DarkBlue": 20, "LightBlue": 15, "Black": 10}, "34": {"DarkBlue": 18, "LightBlue": 14, "Black": 9}, "36": {"DarkBlue": 12, "LightBlue": 10, "Black": 6}, "38": {"DarkBlue": 8, "LightBlue": 6, "Black": 4}}'::jsonb, 1169.00, 'Wash inside out', 'Bangladesh', '6203', ARRAY['formal', 'casual', 'premium'])
+  ('66666666-6666-6666-6666-666666666662', 'Denim Pro', 'jeans', 'unisex', '98% Cotton, 2% Spandex', ARRAY['28', '30', '32', '34', '36', '38'], ARRAY['Dark Blue', 'Light Blue', 'Black'], '{"28": {"DarkBlue": 10, "LightBlue": 8, "Black": 5}, "30": {"DarkBlue": 15, "LightBlue": 12, "Black": 8}, "32": {"DarkBlue": 20, "LightBlue": 15, "Black": 10}, "34": {"DarkBlue": 18, "LightBlue": 14, "Black": 9}, "36": {"DarkBlue": 12, "LightBlue": 10, "Black": 6}, "38": {"DarkBlue": 8, "LightBlue": 6, "Black": 4}}'::jsonb, 1169.00, 10, 1299.00, 'Wash inside out', 'Bangladesh', '6203', ARRAY['formal', 'casual', 'premium'])
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Step 8: Create Products - WholeFoods (Supermarket)
 -- Product 1: Milk
 INSERT INTO products (id, tenant_id, seller_id, template_type, name, price, stock, images, is_active, created_at, updated_at)
 VALUES 
-  ('77777777-7777-7777-7777-777777777771', '44444444-4444-4444-4444-444444444443', '33333333-3333-3333-3333-333333333333', 'supermarket', 'Fresh Whole Milk 1L', 65.00, 500, ARRAY['https://via.placeholder.com/300x300/fffacd/333333?text=Milk'], true, NOW(), NOW())
+  ('77777777-7777-7777-7777-777777777771', '44444444-4444-4444-4444-444444444443', '33333333-3333-3333-3333-333333333333', 'supermarket', 'Fresh Whole Milk 1L', 61.75, 500, ARRAY['https://via.placeholder.com/300x300/fffacd/333333?text=Milk'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO supermarket_details (product_id, brand, category, sku, barcode, unit_type, weight_volume, discount_pct, min_stock_alert, expiry_date, nutritional_info, ingredients, storage_temp, country_of_origin, fssai_no, hsn_code)
+INSERT INTO supermarket_details (product_id, brand, category, sku, barcode, unit_type, weight_volume, discount_pct, mrp, min_stock_alert, expiry_date, nutritional_info, ingredients, storage_temp, country_of_origin, fssai_no, hsn_code)
 VALUES 
-  ('77777777-7777-7777-7777-777777777771', 'WholeFoods Prime', 'dairy', 'WF001', '8901234567890', 'litre', 1.0, 5, 50, NOW() + INTERVAL '3 days', 'Protein: 3.2g, Fat: 3.6g', 'Pure Cow Milk', 'Refrigerated', 'India', 'FSSAI/LIC/2024/001', '1901')
+  ('77777777-7777-7777-7777-777777777771', 'WholeFoods Prime', 'dairy', 'WF001', '8901234567890', 'litre', 1.0, 5, 65.00, 50, NOW() + INTERVAL '3 days', 'Protein: 3.2g, Fat: 3.6g', 'Pure Cow Milk', 'Refrigerated', 'India', 'FSSAI/LIC/2024/001', '1901')
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Product 2: Bread
 INSERT INTO products (id, tenant_id, seller_id, template_type, name, price, stock, images, is_active, created_at, updated_at)
 VALUES 
-  ('77777777-7777-7777-7777-777777777772', '44444444-4444-4444-4444-444444444443', '33333333-3333-3333-3333-333333333333', 'supermarket', 'Whole Wheat Bread 400g', 45.00, 300, ARRAY['https://via.placeholder.com/300x300/d2691e/ffffff?text=Bread'], true, NOW(), NOW())
+  ('77777777-7777-7777-7777-777777777772', '44444444-4444-4444-4444-444444444443', '33333333-3333-3333-3333-333333333333', 'supermarket', 'Whole Wheat Bread 400g', 41.40, 300, ARRAY['https://via.placeholder.com/300x300/d2691e/ffffff?text=Bread'], true, NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO supermarket_details (product_id, brand, category, sku, barcode, unit_type, weight_volume, discount_pct, min_stock_alert, expiry_date, nutritional_info, ingredients, storage_temp, country_of_origin, fssai_no, hsn_code)
+INSERT INTO supermarket_details (product_id, brand, category, sku, barcode, unit_type, weight_volume, discount_pct, mrp, min_stock_alert, expiry_date, nutritional_info, ingredients, storage_temp, country_of_origin, fssai_no, hsn_code)
 VALUES 
-  ('77777777-7777-7777-7777-777777777772', 'WholeFoods Bakery', 'grains', 'WF002', '8901234567891', 'piece', 0.4, 8, 30, NOW() + INTERVAL '2 days', 'Carbs: 42g, Fiber: 6g', 'Wheat Flour, Water, Yeast', 'Room', 'India', 'FSSAI/LIC/2024/002', '1905')
+  ('77777777-7777-7777-7777-777777777772', 'WholeFoods Bakery', 'grains', 'WF002', '8901234567891', 'piece', 0.4, 8, 45.00, 30, NOW() + INTERVAL '2 days', 'Carbs: 42g, Fiber: 6g', 'Wheat Flour, Water, Yeast', 'Room', 'India', 'FSSAI/LIC/2024/002', '1905')
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Step 9: Create Sample Orders

@@ -79,6 +79,7 @@ CREATE TABLE medicine_details (
     side_effects TEXT,
     hsn_code TEXT,
     discount_pct NUMERIC DEFAULT 0,
+    mrp NUMERIC,
     manufacturer TEXT
 );
 
@@ -92,6 +93,8 @@ CREATE TABLE clothes_details (
     colors TEXT[],
     stock_matrix JSONB,
     discounted_price NUMERIC,
+    discount_pct NUMERIC DEFAULT 0,
+    mrp NUMERIC,
     care_instructions TEXT,
     country_of_origin TEXT,
     hsn_code TEXT,
@@ -107,6 +110,7 @@ CREATE TABLE supermarket_details (
     unit_type TEXT,
     weight_volume NUMERIC,
     discount_pct NUMERIC DEFAULT 0,
+    mrp NUMERIC,
     min_stock_alert INTEGER DEFAULT 10,
     expiry_date DATE,
     nutritional_info TEXT,

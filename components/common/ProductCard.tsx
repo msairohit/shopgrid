@@ -123,7 +123,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     <Text style={styles.price}>₹{displayPrice.toFixed(2)}</Text>
                     {discountPct > 0 && (
                         <Text style={styles.originalPrice}>
-                            ₹{(displayPrice / (1 - discountPct / 100)).toFixed(2)}
+                            ₹{(product.mrp || (displayPrice / (1 - discountPct / 100))).toFixed(2)}
                         </Text>
                     )}
                 </View>

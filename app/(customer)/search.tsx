@@ -3,6 +3,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useCartStore } from '@/store/cartStore';
 import { useWishlistStore } from '@/store/wishlistStore';
 import { useProductStore } from '@/store/productStore';
+import { navigateToProduct } from '@/utils/navigation';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -96,7 +97,8 @@ export default function SearchScreen() {
     };
 
     const handleProductPress = (id: string) => {
-        router.push(`/product/${id}`);
+        const product = products.find(p => p.id === id);
+        navigateToProduct(id, product?.template_type);
     };
 
     const { user } = useAuthStore();

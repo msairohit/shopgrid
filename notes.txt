@@ -18,3 +18,12 @@ on customer dashboard, need to add attractive ads or corousal to showcase the ap
 add an ai chat as well where user can tell their issues and ai will suggest the medicines. can use free openrouter for ai interaction. (should show mandatory disclaimer when using this feature.) 
 when we click on product image, it should open in fullscreen.
 mark as delivered should be in the hands of delivery agents and not seller. add a detailed page to upload proof, otp and then valdiate and update delivered.
+add customer ratings and review as well, mainly for clothes.
+
+
+
+npx expo prebuild (to generate the native android and ios code. not eject, still can use expo related stuff but can be used to build the apps locally.)
+npx expo run:android --variant debug (connect the mobile to laptop and run this cmd to build the app, generate the apk and install to the mobile with hot reload, connceted to dev server.)
+npx expo run:android --variant release (same as above but does not connect to metro and hence no need to run the server and no hot reloading.)
+expo start -d (if we just want to run the app on mobile. if not installed any new packages then this cmd is enough no need for above cmd.) 
+npx expo start -c

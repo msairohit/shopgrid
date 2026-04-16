@@ -1,5 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { navigateToProduct } from '@/utils/navigation';
 import React, { useEffect, useState } from 'react';
 import { 
     StyleSheet, 
@@ -24,6 +25,7 @@ interface OrderItem {
     products: {
         name: string;
         images: string[];
+        template_type: string;
     };
 }
 
@@ -69,7 +71,7 @@ export default function OrderTrackingScreen() {
                         quantity,
                         price_at_purchase,
                         discount_pct,
-                        products (name, images)
+                        products (name, images, template_type)
                     )
                 `)
                 .eq('id', id)
@@ -229,7 +231,7 @@ export default function OrderTrackingScreen() {
                         <TouchableOpacity 
                             key={item.id} 
                             style={styles.orderItem}
-                            onPress={() => router.push(`/(customer)/product/${item.product_id}`)}
+                            onPress={() => navigateToProduct(item.product_id, item.products.template_type)}
                             activeOpacity={0.7}
                         >
                             <Image 

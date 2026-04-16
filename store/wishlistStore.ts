@@ -9,6 +9,7 @@ export interface WishlistItem {
   image_url?: string;
   brand?: string;
   discount_pct?: number;
+  template_type?: string;
 }
 
 interface WishlistState {
@@ -35,7 +36,8 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
             id,
             name,
             price,
-            images
+            images,
+            template_type
           )
         `)
         .eq('customer_id', customerId);
@@ -68,6 +70,7 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
             image_url: item.products.images?.[0],
             discount_pct: detail?.discount_pct || 0,
             brand: detail?.brand,
+            template_type: item.products.template_type,
           };
         });
 
@@ -100,6 +103,7 @@ export const useWishlistStore = create<WishlistState>((set, get) => ({
         image_url: product.images?.[0],
         discount_pct: product.discount_pct || 0,
         brand: product.brand,
+        template_type: product.template_type,
       };
 
       if (customerId) {
