@@ -1,5 +1,6 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { decode } from 'base64-arraybuffer';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -8,6 +9,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -74,6 +76,7 @@ export default function ClothesForm() {
     country_of_origin: 'India',
     hsn_code: '',
     tags: '',
+    barcode: '',
   });
 
   const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
@@ -82,9 +85,12 @@ export default function ClothesForm() {
 
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [showGenderDropdown, setShowGenderDropdown] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
   const [customColorName, setCustomColorName] = useState('');
   const [customColorHex, setCustomColorHex] = useState('#000000');
   const [showColorPicker, setShowColorPicker] = useState(false);
+
+  const [permission, requestPermission] = useCameraPermissions();
 
   const SUGGESTED_TAGS = ['Casual', 'Formal', 'Summer', 'Winter', 'Cotton', 'Premium', 'Ethnic', 'Party Wear', 'Trending', 'New Arrival'];
   const SMART_PALETTE = {
@@ -132,6 +138,7 @@ export default function ClothesForm() {
         country_of_origin: detailsData?.country_of_origin || 'India',
         hsn_code: detailsData?.hsn_code || '',
         tags: detailsData?.tags ? detailsData.tags.join(', ') : '',
+        barcode: productData.barcode || '',
       });
 
       if (detailsData?.sizes) setSelectedSizes(detailsData.sizes);
@@ -201,6 +208,23 @@ export default function ClothesForm() {
     if (!result.canceled && result.assets && result.assets[0].base64) {
       setImages(prev => [...prev, { uri: result.assets[0].uri, base64: result.assets[0].base64, isNew: true }]);
     }
+  };
+
+  const handleScannerOpen = async () => {
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) {
+        Alert.alert('Permission needed', 'Camera permission is required to scan barcodes.');
+        return;
+      }
+    }
+    setShowScanner(true);
+  };
+
+  const handleBarCodeScanned = ({ data }: { data: string }) => {
+    setShowScanner(false);
+    updateForm('barcode', data);
+    Alert.alert('Scanned!', `Barcode: ${data}`);
   };
 
   const removeImage = (index: number) => {
@@ -303,6 +327,7 @@ export default function ClothesForm() {
         price: discountedPrice, // Sell price
         stock: totalStock,
         images: uploadedImageUrls,
+        barcode: form.barcode,
       };
 
       let productId = id;
@@ -435,6 +460,27 @@ export default function ClothesForm() {
               <View style={styles.halfWidth}>
                 <Text style={styles.label}>Fabric</Text>
                 <TextInput style={styles.input} placeholder="e.g. Cotton" value={form.fabric} onChangeText={(t) => updateForm('fabric', t)} />
+              </View>
+            </View>
+
+            <View style={styles.row}>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Barcode / EAN</Text>
+                <View style={[styles.input, { paddingRight: 4, flexDirection: 'row', alignItems: 'center' }]}>
+                  <TextInput
+                    style={{ flex: 1, height: '100%' }}
+                    placeholder="123456789"
+                    value={form.barcode}
+                    onChangeText={(t) => updateForm('barcode', t)}
+                  />
+                  <TouchableOpacity onPress={handleScannerOpen} style={{ padding: 8 }}>
+                    <Ionicons name="barcode-outline" size={20} color="#0EA5E9" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Country of Origin</Text>
+                <TextInput style={styles.input} placeholder="e.g. India" value={form.country_of_origin} onChangeText={(t) => updateForm('country_of_origin', t)} />
               </View>
             </View>
 
@@ -573,7 +619,7 @@ export default function ClothesForm() {
                     {/* Header Row */}
                     <View style={styles.matrixRow}>
                       <View style={styles.matrixSideHeader}>
-                         <Text style={styles.matrixHeaderLabel}>S \ C</Text>
+                        <Text style={styles.matrixHeaderLabel}>S \ C</Text>
                       </View>
                       {selectedColors.map(colorName => {
                         const colorHex = PRESET_COLORS.find(c => c.name === colorName)?.hex || '#CCCCCC';
@@ -666,6 +712,29 @@ export default function ClothesForm() {
           {loading ? <ActivityIndicator color="#FFF" /> : <Text style={styles.saveBtnText}>Save Product</Text>}
         </TouchableOpacity>
       </View>
+
+      {/* Barcode Scanner Modal */}
+      <Modal visible={showScanner} animationType="slide">
+        <View style={styles.scannerOverlay}>
+          <CameraView
+            style={StyleSheet.absoluteFillObject}
+            onBarcodeScanned={handleBarCodeScanned}
+            barcodeScannerSettings={{
+              barcodeTypes: ["ean13", "ean8", "qr", "upc_a", "upc_e", "code128", "code39", "code93", "itf14"],
+            }}
+          />
+          <View style={styles.scannerHeader}>
+            <Text style={styles.scannerTitle}>Scan Barcode</Text>
+          </View>
+          <View style={styles.scannerFocus}>
+            <View style={styles.scannerFocusBorder} />
+          </View>
+          <TouchableOpacity style={styles.closeScanner} onPress={() => setShowScanner(false)}>
+            <Ionicons name="close-circle" size={60} color="#FFF" />
+            <Text style={styles.closeScannerText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -748,4 +817,11 @@ const styles = StyleSheet.create({
   tagSuggestionText: { fontSize: 11, fontWeight: '600', color: '#6B7280' },
   paletteCircle: { width: 24, height: 24, borderRadius: 12, marginRight: 8, borderWidth: 1, borderColor: '#E5E7EB' },
   paletteCircleActive: { borderWidth: 2, borderColor: '#0EA5E9', transform: [{ scale: 1.1 }] },
+  scannerOverlay: { flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
+  scannerHeader: { position: 'absolute', top: 60, width: '100%', alignItems: 'center' },
+  scannerTitle: { color: '#FFF', fontSize: 20, fontWeight: 'bold' },
+  scannerFocus: { width: 250, height: 250, borderWidth: 0, justifyContent: 'center', alignItems: 'center' },
+  scannerFocusBorder: { width: '100%', height: '100%', borderWidth: 2, borderColor: '#0EA5E9', borderRadius: 20 },
+  closeScanner: { position: 'absolute', bottom: 60, alignItems: 'center' },
+  closeScannerText: { color: '#FFF', marginTop: 8, fontSize: 16, fontWeight: '600' }
 });

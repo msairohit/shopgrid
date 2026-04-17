@@ -29,6 +29,9 @@ customers button is not required in the seller dashbaord.
 if u have 2 items in order for same seller and one item is packed and one is shipped, wll the order be shown in 2 places? how is this handled? 
 test multi item order flow thorughly, and deliver option is coming for seller but it should only come for delivery agents.
 continue testing from seller screen for each functionality.
+add delivery dates for products based on location.
+show seller information as we can have multiple sellers. (decide on which seller to send from how amazon or flipkart does that)
+along with low stock alert, we can give about to expire alerts as well. can run a cron job for this daily in the morning or sometime. and on button click.
 
 npx expo prebuild (to generate the native android and ios code. not eject, still can use expo related stuff but can be used to build the apps locally.)
 npx expo run:android --variant debug (connect the mobile to laptop and run this cmd to build the app, generate the apk and install to the mobile with hot reload, connceted to dev server.)

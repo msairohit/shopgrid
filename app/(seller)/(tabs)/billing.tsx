@@ -89,9 +89,9 @@ export default function BillingPOS() {
         .from('products')
         .select(`
           id, name, price, stock, images, template_type,
-          medicine_details(discount_pct),
-          clothes_details(discount_pct),
-          supermarket_details(discount_pct)
+          medicine_details(mrp, discount_pct),
+          clothes_details(mrp, discount_pct),
+          supermarket_details(mrp, discount_pct)
         `)
         .eq('tenant_id', tenantId)
         .eq('is_active', true)
@@ -99,15 +99,22 @@ export default function BillingPOS() {
         .limit(8);
       if (error) throw error;
 
-      // Flatten the discount_pct from relations
+      // Flatten the discount_pct and mrp from relations
       const products = (data || []).map(p => {
         let discount = 0;
-        if (p.medicine_details && (p.medicine_details as any).discount_pct) discount = (p.medicine_details as any).discount_pct;
-        else if (p.clothes_details && (p.clothes_details as any).discount_pct) discount = (p.clothes_details as any).discount_pct;
-        else if (p.supermarket_details && (p.supermarket_details as any).discount_pct) discount = (p.supermarket_details as any).discount_pct;
+        let mrp = p.price; // Fallback to selling price
+        
+        const rawDetails = p.medicine_details || p.clothes_details || p.supermarket_details;
+        const details = Array.isArray(rawDetails) ? rawDetails[0] : rawDetails;
+        
+        if (details) {
+          discount = (details as any).discount_pct || 0;
+          mrp = (details as any).mrp || p.price;
+        }
         
         return {
           ...p,
+          price: mrp, // Use MRP as base price in POS to allow proper discount calculation
           discount_pct: discount
         } as Product;
       });
@@ -131,16 +138,17 @@ export default function BillingPOS() {
       setSearching(true);
       const tenantId = String(tenant.id);
       
-      // 1. Search by barcode in supermarket_details
-      const { data: detailData } = await supabase
-        .from('supermarket_details')
-        .select('product_id')
+      // 1. Search by barcode in products table (unified across all templates)
+      const { data: productData } = await supabase
+        .from('products')
+        .select('id')
+        .eq('tenant_id', tenantId)
         .eq('barcode', data)
         .maybeSingle();
 
-      let targetProductId = detailData?.product_id;
+      let targetProductId = productData?.id;
 
-      // 2. If not found by barcode, try searching by name or sku
+      // 2. If not found by barcode, try searching by name or internal SKU if applicable
       if (!targetProductId) {
         const { data: fallbackProducts } = await supabase
           .from('products')
@@ -157,9 +165,9 @@ export default function BillingPOS() {
           .from('products')
           .select(`
             id, name, price, stock, images, template_type,
-            medicine_details(discount_pct),
-            clothes_details(discount_pct),
-            supermarket_details(discount_pct)
+            medicine_details(mrp, discount_pct),
+            clothes_details(mrp, discount_pct),
+            supermarket_details(mrp, discount_pct)
           `)
           .eq('id', targetProductId)
           .single();
@@ -167,12 +175,19 @@ export default function BillingPOS() {
         if (product) {
           const p = product as any;
           let discount = 0;
-          if (p.medicine_details?.discount_pct) discount = p.medicine_details.discount_pct;
-          else if (p.clothes_details?.discount_pct) discount = p.clothes_details.discount_pct;
-          else if (p.supermarket_details?.discount_pct) discount = p.supermarket_details.discount_pct;
+          let mrp = p.price;
+
+          const rawDetails = p.medicine_details || p.clothes_details || p.supermarket_details;
+          const details = Array.isArray(rawDetails) ? rawDetails[0] : rawDetails;
+          
+          if (details) {
+            discount = details.discount_pct || 0;
+            mrp = details.mrp || p.price;
+          }
 
           addToBill({
             ...p,
+            price: mrp,
             discount_pct: discount
           } as Product);
         }

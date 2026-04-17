@@ -62,6 +62,7 @@ CREATE TABLE products (
     stock INTEGER NOT NULL DEFAULT 0,
     images TEXT[],
     is_active BOOLEAN DEFAULT true,
+    barcode TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );

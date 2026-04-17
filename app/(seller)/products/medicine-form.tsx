@@ -2,9 +2,10 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { decode } from 'base64-arraybuffer';
 import * as ImagePicker from 'expo-image-picker';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 import { useAuthStore } from '../../../store/authStore';
@@ -33,11 +34,15 @@ export default function MedicineForm() {
     storage_instructions: '',
     side_effects: '',
     hsn_code: '',
+    barcode: '',
   });
 
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
   const [isActive, setIsActive] = useState(true);
+
+  const [permission, requestPermission] = useCameraPermissions();
   const categories = ['Tablet', 'Syrup', 'Injection', 'Cream', 'Capsule', 'Drops', 'Powder', 'Other'];
 
   useEffect(() => {
@@ -86,6 +91,7 @@ export default function MedicineForm() {
         storage_instructions: detailsData?.storage_instructions || '',
         side_effects: detailsData?.side_effects || '',
         hsn_code: detailsData?.hsn_code || '',
+        barcode: productData.barcode || '',
       });
 
     } catch (e: any) {
@@ -145,6 +151,23 @@ export default function MedicineForm() {
     processImageResult(result);
   };
 
+  const handleScannerOpen = async () => {
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) {
+        Alert.alert('Permission needed', 'Camera permission is required to scan barcodes.');
+        return;
+      }
+    }
+    setShowScanner(true);
+  };
+
+  const handleBarCodeScanned = ({ data }: { data: string }) => {
+    setShowScanner(false);
+    updateForm('barcode', data);
+    Alert.alert('Scanned!', `Barcode: ${data}`);
+  };
+
   const handleSave = async () => {
     if (!form.name || !form.price || !form.stock) {
       Alert.alert('Validation Error', 'Product Name, Price, and Stock are required.');
@@ -179,6 +202,7 @@ export default function MedicineForm() {
         name: form.name,
         price: sellPrice, // Save sell price in main table
         stock: parseInt(form.stock, 10),
+        barcode: form.barcode,
       };
       if (publicImageUrl) {
         productPayload.images = [publicImageUrl];
@@ -326,11 +350,29 @@ export default function MedicineForm() {
               </View>
             </View>
 
-            <Text style={styles.label}>Category</Text>
-            <TouchableOpacity style={styles.dropdownTrigger} onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}>
-              <Text style={styles.dropdownText}>{form.category}</Text>
-              <Feather name={showCategoryDropdown ? "chevron-up" : "chevron-down"} size={20} color="#6B7280" />
-            </TouchableOpacity>
+            <View style={styles.row}>
+              <View style={styles.halfWidth}>
+                 <Text style={styles.label}>Category</Text>
+                 <TouchableOpacity style={styles.dropdownTrigger} onPress={() => setShowCategoryDropdown(!showCategoryDropdown)}>
+                   <Text style={styles.dropdownText}>{form.category}</Text>
+                   <Feather name={showCategoryDropdown ? "chevron-up" : "chevron-down"} size={20} color="#6B7280" />
+                 </TouchableOpacity>
+              </View>
+              <View style={styles.halfWidth}>
+                <Text style={styles.label}>Barcode / EAN</Text>
+                <View style={[styles.input, { paddingRight: 4, flexDirection: 'row', alignItems: 'center' }]}>
+                  <TextInput
+                    style={{ flex: 1, height: '100%' }}
+                    placeholder="123456789"
+                    value={form.barcode}
+                    onChangeText={(t) => updateForm('barcode', t)}
+                  />
+                  <TouchableOpacity onPress={handleScannerOpen} style={{ padding: 8 }}>
+                    <Ionicons name="barcode-outline" size={20} color="#0EA5E9" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
 
             {showCategoryDropdown && (
               <View style={styles.dropdownMenu}>
@@ -463,6 +505,29 @@ export default function MedicineForm() {
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Barcode Scanner Modal */}
+      <Modal visible={showScanner} animationType="slide">
+        <View style={styles.scannerOverlay}>
+          <CameraView
+            style={StyleSheet.absoluteFillObject}
+            onBarcodeScanned={handleBarCodeScanned}
+            barcodeScannerSettings={{
+              barcodeTypes: ["ean13", "ean8", "qr", "upc_a", "upc_e", "code128", "code39", "code93", "itf14"],
+            }}
+          />
+          <View style={styles.scannerHeader}>
+             <Text style={styles.scannerTitle}>Scan Barcode</Text>
+          </View>
+          <View style={styles.scannerFocus}>
+             <View style={styles.scannerFocusBorder} />
+          </View>
+          <TouchableOpacity style={styles.closeScanner} onPress={() => setShowScanner(false)}>
+            <Ionicons name="close-circle" size={60} color="#FFF" />
+            <Text style={styles.closeScannerText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -606,4 +671,11 @@ const styles = StyleSheet.create({
   reactivateBtn: { backgroundColor: '#D1FAE5', borderColor: '#A7F3D0' },
   reactivateText: { color: '#047857' },
   deleteBtn: { backgroundColor: '#EF4444', borderColor: '#DC2626' },
+  scannerOverlay: { flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
+  scannerHeader: { position: 'absolute', top: 60, width: '100%', alignItems: 'center' },
+  scannerTitle: { color: '#FFF', fontSize: 20, fontWeight: 'bold' },
+  scannerFocus: { width: 250, height: 250, borderWidth: 0, justifyContent: 'center', alignItems: 'center' },
+  scannerFocusBorder: { width: '100%', height: '100%', borderWidth: 2, borderColor: '#0EA5E9', borderRadius: 20 },
+  closeScanner: { position: 'absolute', bottom: 60, alignItems: 'center' },
+  closeScannerText: { color: '#FFF', marginTop: 8, fontSize: 16, fontWeight: '600' }
 });

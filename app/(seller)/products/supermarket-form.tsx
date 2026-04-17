@@ -89,7 +89,7 @@ export default function SupermarketForm() {
         brand: detailsData?.brand || '',
         category: detailsData?.category || 'Grocery',
         sku: detailsData?.sku || '',
-        barcode: detailsData?.barcode || '',
+        barcode: productData.barcode || detailsData?.barcode || '',
         unit_type: detailsData?.unit_type || 'piece',
         weight_volume: (detailsData?.weight_volume || '').toString(),
         price: (detailsData?.mrp || productData.price || 0).toString(),
@@ -211,6 +211,7 @@ export default function SupermarketForm() {
         name: form.name,
         price: sellPrice,
         stock: parseInt(form.stock, 10),
+        barcode: form.barcode,
       };
       if (publicImageUrl) {
         productPayload.images = [publicImageUrl];
