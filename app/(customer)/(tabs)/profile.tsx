@@ -182,12 +182,7 @@ export default function ProfileScreen() {
     return (
         <SafeAreaView style={styles.container} edges={['top']}>
             <View style={styles.header}>
-                <TouchableOpacity 
-                    style={styles.backBtn}
-                    onPress={() => router.back()}
-                >
-                    <Ionicons name="chevron-back" size={24} color="#111827" />
-                </TouchableOpacity>
+                <View style={styles.backBtn} />
                 <View style={styles.titleContainer}>
                     <Text style={styles.headerTitle}>My Profile</Text>
                 </View>

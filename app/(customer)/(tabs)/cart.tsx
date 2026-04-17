@@ -173,7 +173,7 @@ export default function CartScreen() {
             <Text style={styles.emptySubtitle}>Looks like you haven't added anything to your cart yet.</Text>
             <TouchableOpacity 
                 style={styles.shopNowBtn} 
-                onPress={() => router.replace('/(customer)/home')}
+                onPress={() => router.replace('/(customer)/')}
             >
                 <Text style={styles.shopNowText}>Start Shopping</Text>
             </TouchableOpacity>
@@ -194,9 +194,7 @@ export default function CartScreen() {
         <SafeAreaView style={styles.container} edges={['top']}>
             {/* Header */}
             <View style={styles.header}>
-                <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-                    <Ionicons name="chevron-back" size={24} color="#1f2937" />
-                </TouchableOpacity>
+                <View style={styles.backBtn} />
                 <Text style={styles.headerTitle}>My Cart</Text>
                 <TouchableOpacity 
                     style={styles.clearBtn} 

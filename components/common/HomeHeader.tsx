@@ -5,7 +5,9 @@ import { useNotificationStore } from '@/store/notificationStore';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Dimensions, Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
+import Animated, { FadeInUp } from 'react-native-reanimated';
 
 const { width } = Dimensions.get('window');
 
@@ -24,114 +26,158 @@ export const HomeHeader: React.FC<HomeHeaderProps> = ({ title = 'ShopGrid' }) =>
     const wishlistCount = wishlistItems.length;
 
     return (
-        <View style={styles.header}>
+        <Animated.View entering={FadeInUp.duration(600)} style={styles.header}>
             <View style={styles.headerContent}>
-                {/* Logo Area */}
-                <View style={styles.sideContainer}>
-                   {tenant?.logo_url && (
-                        <Image
-                            source={{ uri: tenant.logo_url }}
-                            style={styles.logo}
-                        />
-                    )}
-                </View>
-
-                {/* Centered Title */}
-                <View style={styles.titleContainer}>
-                    <Text style={styles.shopName} numberOfLines={1}>
-                        {tenant?.name || title}
-                    </Text>
-                    <View style={styles.titleUnderline} />
-                </View>
-
-                {/* Actions Area */}
-                <View style={[styles.sideContainer, styles.actionsContainer]}>
-                    <TouchableOpacity 
-                        style={styles.actionBtn} 
-                        onPress={() => router.push('/(customer)/notifications')}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="notifications-outline" size={26} color="#111827" />
-                        {unreadCount > 0 && (
-                            <View style={styles.badge}>
-                                <Text style={styles.badgeText}>{unreadCount}</Text>
+                {/* Logo & Shop Info */}
+                <TouchableOpacity 
+                    style={styles.logoSlot} 
+                    onPress={() => router.push('/(customer)/profile')}
+                    activeOpacity={0.7}
+                >
+                    <View style={styles.logoWrapper}>
+                        {tenant?.logo_url ? (
+                            <Image
+                                source={{ uri: tenant.logo_url }}
+                                style={styles.logo}
+                                contentFit="cover"
+                                transition={300}
+                            />
+                        ) : (
+                            <View style={[styles.logo, styles.logoPlaceholder]}>
+                                <Ionicons name="storefront" size={20} color="#3b82f6" />
                             </View>
                         )}
-                    </TouchableOpacity>
+                    </View>
+                    <View style={styles.textStack}>
+                        <Text style={styles.welcomeText}>Welcome to</Text>
+                        <Text style={styles.shopName} numberOfLines={1}>
+                            {tenant?.name || title}
+                        </Text>
+                    </View>
+                </TouchableOpacity>
 
-                    <TouchableOpacity 
-                        style={styles.actionBtn} 
-                        onPress={() => router.push('/(customer)/profile')}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="person-outline" size={26} color="#111827" />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity 
-                        style={styles.actionBtn} 
-                        onPress={() => router.push('/(customer)/wishlist')}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="heart-outline" size={26} color="#111827" />
-                        {wishlistCount > 0 && (
-                            <View style={styles.badge}>
-                                <Text style={styles.badgeText}>{wishlistCount}</Text>
-                            </View>
-                        )}
-                    </TouchableOpacity>
-
-                    <TouchableOpacity 
-                        style={styles.actionBtn} 
-                        onPress={() => router.push('/(customer)/cart')}
-                        activeOpacity={0.7}
-                    >
-                        <Ionicons name="cart-outline" size={26} color="#111827" />
-                        {cartItemCount > 0 && (
-                            <View style={styles.badge}>
-                                <Text style={styles.badgeText}>{cartItemCount}</Text>
-                            </View>
-                        )}
-                    </TouchableOpacity>
+                {/* Actions */}
+                <View style={styles.actions}>
+                    <HeaderAction 
+                        icon="heart-outline" 
+                        count={wishlistCount} 
+                        onPress={() => router.push('/(customer)/wishlist')} 
+                    />
+                    <HeaderAction 
+                        icon="notifications-outline" 
+                        count={unreadCount} 
+                        onPress={() => router.push('/(customer)/notifications')} 
+                    />
+                    <HeaderAction 
+                        icon="cart-outline" 
+                        highlight 
+                        count={cartItemCount} 
+                        onPress={() => router.push('/(customer)/cart')} 
+                    />
                 </View>
             </View>
-        </View>
+        </Animated.View>
     );
 };
+
+interface HeaderActionProps {
+    icon: any;
+    count: number;
+    onPress: () => void;
+    highlight?: boolean;
+}
+
+const HeaderAction: React.FC<HeaderActionProps> = ({ icon, count, onPress, highlight }) => (
+    <TouchableOpacity 
+        style={[styles.actionBtn, highlight && styles.actionBtnHighlight]} 
+        onPress={onPress}
+        activeOpacity={0.7}
+    >
+        <Ionicons name={icon} size={22} color={highlight ? "#3b82f6" : "#1e293b"} />
+        {count > 0 && (
+            <View style={[styles.badge, highlight && styles.badgeHighlight]}>
+                <Text style={styles.badgeText}>{count > 9 ? '9+' : count}</Text>
+            </View>
+        )}
+    </TouchableOpacity>
+);
 
 const styles = StyleSheet.create({
     header: {
         backgroundColor: '#ffffff',
-        borderBottomWidth: 1,
-        borderBottomColor: '#f3f4f6',
-        justifyContent: 'center',
+        paddingBottom: 8,
     },
     headerContent: {
-        height: 56,
-        paddingHorizontal: 16,
+        height: 72,
+        paddingHorizontal: 20,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
     },
-    sideContainer: {
-        width: 135, // Increased to fit 4 actions better
-        height: 40,
+    logoSlot: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        flex: 1,
+    },
+    logoWrapper: {
+        width: 44,
+        height: 44,
+        borderRadius: 14,
+        backgroundColor: '#f8fafc',
+        padding: 2,
+        borderWidth: 1,
+        borderColor: '#f1f5f9',
+    },
+    logo: {
+        width: '100%',
+        height: '100%',
+        borderRadius: 12,
+    },
+    logoPlaceholder: {
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: '#eff6ff',
+    },
+    textStack: {
         justifyContent: 'center',
     },
-    actionsContainer: {
+    welcomeText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#64748b',
+        marginBottom: 1,
+    },
+    shopName: {
+        fontSize: 18,
+        fontWeight: '900',
+        color: '#0f172a',
+        letterSpacing: -0.5,
+    },
+    actions: {
         flexDirection: 'row',
-        justifyContent: 'flex-end',
         alignItems: 'center',
-        gap: 8,
+        gap: 10,
     },
     actionBtn: {
-        position: 'relative',
-        padding: 4,
+        width: 42,
+        height: 42,
+        borderRadius: 12,
+        backgroundColor: '#f8fafc',
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#f1f5f9',
+    },
+    actionBtnHighlight: {
+        backgroundColor: '#eff6ff',
+        borderColor: '#dbeafe',
     },
     badge: {
         position: 'absolute',
-        top: -2,
-        right: -2,
-        backgroundColor: '#ef4444',
+        top: -4,
+        right: -4,
+        backgroundColor: '#0f172a',
         borderRadius: 10,
         minWidth: 18,
         height: 18,
@@ -140,39 +186,12 @@ const styles = StyleSheet.create({
         borderWidth: 2,
         borderColor: '#fff',
     },
+    badgeHighlight: {
+        backgroundColor: '#3b82f6',
+    },
     badgeText: {
         color: '#fff',
-        fontSize: 10,
-        fontWeight: '800',
-    },
-    logo: {
-        width: 32,
-        height: 32,
-        borderRadius: 8,
-        backgroundColor: '#f3f4f6',
-    },
-    titleContainer: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        top: 0,
-        bottom: 0,
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: -1,
-    },
-    shopName: {
-        fontSize: 18,
-        fontWeight: '800',
-        color: '#111827',
-        letterSpacing: -0.5,
-    },
-    titleUnderline: {
-        height: 2,
-        width: 20,
-        backgroundColor: '#3b82f6',
-        marginTop: 2,
-        borderRadius: 1,
+        fontSize: 9,
+        fontWeight: '900',
     },
 });
-

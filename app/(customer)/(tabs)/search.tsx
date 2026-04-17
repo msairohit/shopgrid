@@ -129,9 +129,7 @@ export default function SearchScreen() {
 
     const renderHeader = () => (
         <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                <Ionicons name="arrow-back" size={24} color="#1f2937" />
-            </TouchableOpacity>
+            <View style={styles.backButton} />
             <View style={styles.searchBarContainer}>
                 <Ionicons name="search" size={20} color="#9ca3af" style={styles.searchIcon} />
                 <TextInput

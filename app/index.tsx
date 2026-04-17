@@ -41,7 +41,7 @@ export default function Index() {
       'seller',
       tenant
     );
-    router.push('/(seller)/dashboard');
+    router.push('/(seller)');
   };
 
   const handleCustomerLogin = (tenant: typeof TENANTS.MEDPLUS, customerId: string, customerName: string, email: string) => {
@@ -54,7 +54,7 @@ export default function Index() {
       'customer',
       tenant
     );
-    router.push('/(customer)/home');
+    router.push('/(customer)');
   };
 
   const handleAgentLogin = (tenant: typeof TENANTS.MEDPLUS, agentId: string, agentName: string, email: string) => {

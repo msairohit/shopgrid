@@ -169,6 +169,8 @@ export default function CheckoutScreen() {
                 }
             }
 
+            const totalItemDiscountAmount = items.reduce((sum, item) => sum + (item.price / (1 - (item.discount_pct || 0) / 100)) - item.price, 0);
+            
             // 1. Create Order
             const { data: order, error: orderError } = await supabase
                 .from('orders')
@@ -176,9 +178,9 @@ export default function CheckoutScreen() {
                     tenant_id: tenant.id,
                     customer_id: user.id,
                     status: 'Placed',
-                    subtotal: total + totalSavings,
-                    discount_amount: totalSavings,
-                    discount_pct: (totalSavings / (total + totalSavings)) * 100 || 0,
+                    subtotal: total, // Net subtotal (after item discounts, before global if any)
+                    discount_amount: 0, // Customer checkout currently doesn't have a global discount field, so it's 0
+                    discount_pct: 0,
                     total: total,
                     delivery_address: deliveryAddress,
                 })
@@ -361,12 +363,30 @@ export default function CheckoutScreen() {
                     <View style={styles.section}>
                         <Text style={styles.sectionTitle}>Order Summary</Text>
                         <View style={styles.summaryCard}>
-                            {items.map((item, index) => (
-                                <View key={index} style={styles.itemRow}>
-                                    <Text style={styles.itemName} numberOfLines={1}>
-                                        {item.quantity}x {item.name}
-                                    </Text>
-                                    <Text style={styles.itemPrice}>₹{(item.price * item.quantity).toFixed(2)}</Text>
+                            {Object.entries(
+                                items.reduce((acc: any, item) => {
+                                    const seller = item.seller_name || 'Seller';
+                                    if (!acc[seller]) acc[seller] = [];
+                                    acc[seller].push(item);
+                                    return acc;
+                                }, {})
+                            ).map(([seller, sellerItems]: [string, any], sIndex) => (
+                                <View key={sIndex} style={styles.sellerGroup}>
+                                    <View style={styles.sellerHeader}>
+                                        <Ionicons name="storefront-outline" size={14} color="#6b7280" />
+                                        <Text style={styles.sellerNameText}>{seller}</Text>
+                                    </View>
+                                    {sellerItems.map((item: any, iIndex: number) => (
+                                        <View key={iIndex} style={styles.itemRow}>
+                                            <Text style={styles.itemName} numberOfLines={1}>
+                                                {item.quantity}x {item.name}
+                                            </Text>
+                                            <Text style={styles.itemPrice}>₹{(item.price * item.quantity).toFixed(2)}</Text>
+                                        </View>
+                                    ))}
+                                    <View style={styles.fulfillmentNotice}>
+                                        <Text style={styles.fulfillmentText}>Fulfillment by {seller}. Tracking and delivery handled independently.</Text>
+                                    </View>
                                 </View>
                             ))}
                             
@@ -606,6 +626,42 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '600',
         color: '#111827',
+    },
+    sellerGroup: {
+        marginBottom: 16,
+        padding: 12,
+        backgroundColor: '#f9fafb',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#f3f4f6',
+    },
+    sellerHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginBottom: 8,
+        paddingBottom: 4,
+        borderBottomWidth: 1,
+        borderBottomColor: '#e5e7eb',
+    },
+    sellerNameText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#6b7280',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
+    },
+    fulfillmentNotice: {
+        marginTop: 8,
+        paddingTop: 6,
+        borderTopWidth: 1,
+        borderTopColor: '#e5e7eb',
+        borderStyle: 'dashed',
+    },
+    fulfillmentText: {
+        fontSize: 10,
+        color: '#9ca3af',
+        fontStyle: 'italic',
     },
     divider: {
         height: 1,

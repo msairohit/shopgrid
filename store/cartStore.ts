@@ -13,6 +13,8 @@ export interface CartItem {
   discount_pct?: number;
   mrp?: number;
   template_type?: string;
+  seller_id?: string;
+  seller_name?: string;
 }
 
 interface CartState {
@@ -65,7 +67,9 @@ export const useCartStore = create<CartState>((set, get) => ({
             name,
             price,
             images,
-            template_type
+            template_type,
+            seller_id,
+            seller:users!products_seller_id_fkey(full_name)
           )
         `)
         .eq('customer_id', customerId);
@@ -101,6 +105,8 @@ export const useCartStore = create<CartState>((set, get) => ({
             brand: extra?.brand,
             mrp: extra?.mrp,
             template_type: item.products.template_type,
+            seller_id: item.products.seller_id,
+            seller_name: item.products.seller?.full_name || 'Seller',
           };
         });
 

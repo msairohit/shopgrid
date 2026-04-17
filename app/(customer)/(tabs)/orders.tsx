@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import React, { useEffect, useState, useMemo } from 'react';
 import { 
     StyleSheet, 
@@ -13,59 +13,44 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/authStore';
+import { useOrderStore, Order } from '@/store/orderStore';
+import { useCallback } from 'react';
 
 type OrderStatus = 'Placed' | 'Packed' | 'Shipped' | 'Out for Delivery' | 'Delivered' | 'Cancelled';
 
-interface OrderItem {
-    id: string;
-    product_id: string;
-    quantity: number;
-    price_at_purchase: number;
-}
-
-interface Order {
-    id: string;
-    created_at: string;
-    status: OrderStatus;
-    total: number;
-    order_items: OrderItem[];
-}
+// Interface now managed by orderStore.ts
 
 export default function OrdersListScreen() {
     const router = useRouter();
-    const { user } = useAuthStore();
-    const [orders, setOrders] = useState<Order[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { user, tenant } = useAuthStore();
+    const { orders, loading: storeLoading, fetchOrders, lastFetched } = useOrderStore();
+    const [internalLoading, setInternalLoading] = useState(!lastFetched);
     const [refreshing, setRefreshing] = useState(false);
     const [activeTab, setActiveTab] = useState<'All' | 'Active' | 'Delivered'>('All');
 
-    const fetchOrders = async () => {
-        if (!user) return;
+    const fetchOrdersData = async (isManual = false) => {
+        if (!user || !tenant?.id) return;
+        if (isManual) setRefreshing(true);
         
         try {
-            const { data, error } = await supabase
-                .from('orders')
-                .select('*, order_items(id, product_id, quantity, price_at_purchase)')
-                .eq('customer_id', user.id)
-                .order('created_at', { ascending: false });
-
-            if (error) throw error;
-            setOrders(data || []);
-        } catch (error) {
-            console.error('Error fetching orders:', error);
+            await fetchOrders({ 
+                tenantId: String(tenant.id), 
+                customerId: user.id 
+            });
         } finally {
-            setLoading(false);
             setRefreshing(false);
+            setInternalLoading(false);
         }
     };
 
-    useEffect(() => {
-        fetchOrders();
-    }, [user]);
+    useFocusEffect(
+        useCallback(() => {
+            fetchOrdersData();
+        }, [user, tenant])
+    );
 
     const onRefresh = () => {
-        setRefreshing(true);
-        fetchOrders();
+        fetchOrdersData(true);
     };
 
     const filteredOrders = useMemo(() => {
@@ -138,12 +123,7 @@ export default function OrdersListScreen() {
                     <Text style={styles.headerTitle}>My Orders</Text>
                 </View>
                 
-                <TouchableOpacity 
-                    style={styles.headerBtn} 
-                    onPress={() => router.back()}
-                >
-                    <Ionicons name="chevron-back" size={24} color="#111827" />
-                </TouchableOpacity>
+                <View style={styles.headerBtn} />
 
                 <View style={styles.headerRight} />
             </View>
@@ -162,7 +142,7 @@ export default function OrdersListScreen() {
                 ))}
             </View>
 
-            {loading ? (
+            {internalLoading && orders.length === 0 ? (
                 <View style={styles.centered}>
                     <ActivityIndicator size="large" color="#4F46E5" />
                 </View>
@@ -186,7 +166,7 @@ export default function OrdersListScreen() {
                             </Text>
                             <TouchableOpacity 
                                 style={styles.browseBtn}
-                                onPress={() => router.push('/(customer)/home')}
+                                onPress={() => router.push('/(customer)/')}
                             >
                                 <Text style={styles.browseBtnText}>Start Shopping</Text>
                             </TouchableOpacity>

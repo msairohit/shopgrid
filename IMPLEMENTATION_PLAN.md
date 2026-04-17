@@ -118,14 +118,15 @@ supermarket_details → product_id, brand, category, sku, barcode, unit_type, we
 
 -- Commerce
 orders              → id, tenant_id, customer_id, status, total, promo_code_id, delivery_address(jsonb), created_at, updated_at
-order_items         → id, order_id, product_id, quantity, price_at_purchase, variant(jsonb)
+order_items         → id, order_id, product_id, quantity, price_at_purchase, original_price, discount_pct, variant(jsonb), status, delivery_agent_id, estimated_delivery_at, updated_at
 cart                → id, customer_id, product_id, quantity, variant(jsonb)
 wishlist            → id, customer_id, product_id
 
 -- Admin
 promo_codes         → id, tenant_id, code, discount_type, value, expiry_date, usage_limit, used_count, scope, scope_id, is_active
 delivery_agents     → id, tenant_id, name, phone, is_active
-delivery_tracking   → id, order_id, agent_id, status, updated_at, notes
+seller_delivery_partners → id, seller_id, agent_id, created_at
+delivery_tracking   → id, order_id, order_item_id, agent_id, status, updated_at, notes
 
 -- Offline Sync
 sync_log            → id, table_name, record_id, operation, payload(jsonb), synced_at, device_id
@@ -213,14 +214,14 @@ sync_log            → id, table_name, record_id, operation, payload(jsonb), sy
 
 ---
 
-## 🔄 Order Status Flow
-
+### 🔄 Per-Item Status Flow (Multi-Seller)
 ```
 Placed → Packed → Shipped → Out for Delivery → Delivered
 ```
-- Seller updates status manually
-- Customer sees live status in tracking screen
-- Payment: Cash on Delivery only
+- **Fulfillment**: Managed at the `order_items` level to support multi-seller orders.
+- **Seller Controls**: Each seller updates the status only for the items they own.
+- **Customer Visibility**: Real-time tracking shows progress for each item individually, including dedicated delivery agent info per item.
+- **Payment**: Cash on Delivery (aggregated across the order).
 
 ---
 
@@ -532,7 +533,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-034 — Add / Edit Product — Supermarket Template
+### ✅ F-034 — Add / Edit Product — Supermarket Template
 **What to build:**
 - Screen: `app/(seller)/products/supermarket-form.tsx`
 - Form with all supermarket fields (from template above)
@@ -622,7 +623,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔲 F-041 — Seller Profile & Settings
+### ✅ F-041 — Seller Profile & Settings
 **What to build:**
 - Screen: `app/(seller)/settings/index.tsx`
 - Edit name, phone
@@ -638,15 +639,13 @@ Create these stores in `store/`:
 
 ## PHASE 4 — Customer Module
 
-### ✅ F-050 — Customer Home / Storefront
-**What to build:**
-- Screen: `app/(customer)/home.tsx`
-- Header: tenant logo + shop name (from `authStore.tenant`)
-- Promotional banner (static placeholder for now)
-- Category filter chips (based on tenant's `category_type` subcategories)
-- Product grid (2 columns): product image, name, price, discount badge, add-to-cart quick button
-- Infinite scroll / pagination (FlatList)
-- Fetches products from Supabase filtered by tenant + `is_active = true`
+### ✅ F-050 — Customer Home — Storefront UI Polish
+**What we did:**
+- Premium header with category and brand context
+- Immersive search bar with high-contrast filtering
+- Interactive banner carousel with professional overlays
+- Modern bento-style product grid with safe-area spacing
+- Enhanced ProductCard with haptics, shadows, and clean type
 
 ---
 
@@ -680,7 +679,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔄 F-053 — Product Detail Page — Clothes
+### ✅ F-053 — Product Detail Page — Clothes
 **What to build:**
 - Same screen `app/(customer)/product/[id].tsx` (template branch)
 - Image carousel (swipe through up to 5 images)
@@ -694,7 +693,7 @@ Create these stores in `store/`:
 
 ---
 
-### 🔄 F-054 — Product Detail Page — Supermarket
+### ✅ F-054 — Product Detail Page — Supermarket
 **What to build:**
 - Same screen `app/(customer)/product/[id].tsx` (template branch)
 - Product image

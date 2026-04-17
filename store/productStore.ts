@@ -32,11 +32,12 @@ interface ProductState {
   filters: ProductFilters;
   loading: boolean;
   error: string | null;
-  lastFetchCount: number;
+  lastFetched: number | null;
   setFilters: (filters: Partial<ProductFilters>) => void;
-  fetchProducts: (tenantId: string, pageSize?: number, pageOffset?: number) => Promise<number>;
+  fetchProducts: (tenantId: string, pageSize?: number, pageOffset?: number, sellerId?: string) => Promise<number>;
   fetchProductById: (id: string) => Promise<Product | null>;
   clearError: () => void;
+  clearCache: () => void;
 }
 
 export const useProductStore = create<ProductState>((set, get) => ({
@@ -48,27 +49,45 @@ export const useProductStore = create<ProductState>((set, get) => ({
   setFilters: (filters) => set((state) => ({ filters: { ...state.filters, ...filters } })),
   clearError: () => set({ error: null }),
   fetchProductById: async (id: string): Promise<Product | null> => {
+    // 1. Check if we already have this product with full details in the store
+    const existingProduct = get().products.find(p => p.id === id && (p as any).details);
+    if (existingProduct) {
+        return existingProduct;
+    }
+
     set({ loading: true, error: null });
     try {
+      // 2. Fetch product and its specific details in a single query using nested selects
       const { data: product, error } = await supabase
         .from('products')
-        .select('*')
+        .select(`
+          *,
+          medicine_details(*),
+          clothes_details(*),
+          supermarket_details(*)
+        `)
         .eq('id', id)
         .single();
 
-      if (error) throw error;
-      if (!product) return null;
+      if (error) {
+        console.error('Supabase error in fetchProductById:', error);
+        throw error;
+      };
+      
+      if (!product) {
+        console.warn(`Product with ID ${id} not found.`);
+        set({ loading: false });
+        return null;
+      }
 
+      // 3. Extract the correct details based on template_type
       let categoryDetails: any = null;
-      if (product.template_type === 'medicines') {
-        const { data } = await supabase.from('medicine_details').select('*').eq('product_id', id).single();
-        categoryDetails = data;
-      } else if (product.template_type === 'clothes') {
-        const { data } = await supabase.from('clothes_details').select('*').eq('product_id', id).single();
-        categoryDetails = data;
-      } else if (product.template_type === 'supermarket') {
-        const { data } = await supabase.from('supermarket_details').select('*').eq('product_id', id).single();
-        categoryDetails = data;
+      if (product.template_type === 'medicines' && product.medicine_details?.[0]) {
+        categoryDetails = product.medicine_details[0];
+      } else if (product.template_type === 'clothes' && product.clothes_details?.[0]) {
+        categoryDetails = product.clothes_details[0];
+      } else if (product.template_type === 'supermarket' && product.supermarket_details?.[0]) {
+        categoryDetails = product.supermarket_details[0];
       }
 
       const enrichedProduct = {
@@ -80,7 +99,23 @@ export const useProductStore = create<ProductState>((set, get) => ({
         details: categoryDetails,
       };
 
-      set({ loading: false });
+      // Clean up the nested objects from the final product object
+      delete (enrichedProduct as any).medicine_details;
+      delete (enrichedProduct as any).clothes_details;
+      delete (enrichedProduct as any).supermarket_details;
+
+      // Update the store's product list if it's missing or update the existing one
+      set((state) => {
+        const existingIdx = state.products.findIndex(p => p.id === id);
+        if (existingIdx >= 0) {
+            const newProducts = [...state.products];
+            newProducts[existingIdx] = enrichedProduct;
+            return { products: newProducts, loading: false };
+        } else {
+            return { products: [enrichedProduct, ...state.products], loading: false };
+        }
+      });
+
       return enrichedProduct;
     } catch (error: any) {
       console.error('Error fetching product by id:', error);
@@ -88,71 +123,46 @@ export const useProductStore = create<ProductState>((set, get) => ({
       return null;
     }
   },
-  fetchProducts: async (tenantId: string, pageSize: number = 20, pageOffset: number = 0): Promise<number> => {
-    set({ loading: true, error: null });
+  fetchProducts: async (tenantId: string, pageSize: number = 20, pageOffset: number = 0, sellerId?: string): Promise<number> => {
+    const { lastFetched } = get();
+    // Only show loading if no cache exists
+    if (!lastFetched || pageOffset > 0) {
+        set({ loading: true, error: null });
+    }
+
     const { filters } = get();
     
     try {
-      // Ensure tenantId is a string and extract if it's an object
-      let cleanTenantId: string;
-      if (typeof tenantId === 'string') {
-        cleanTenantId = tenantId.trim();
-      } else if (typeof tenantId === 'object' && tenantId !== null) {
-        cleanTenantId = (tenantId as any).id || String(tenantId);
-      } else {
-        cleanTenantId = String(tenantId);
-      }
-
-      cleanTenantId = cleanTenantId.trim();
-
-      if (!cleanTenantId || cleanTenantId === '[object Object]' || cleanTenantId.length === 0) {
-        throw new Error(`Invalid tenant ID provided: ${cleanTenantId}`);
-      }
-
+      let cleanTenantId = typeof tenantId === 'string' ? tenantId.trim() : (tenantId as any)?.id || String(tenantId);
+      
       let query = supabase
         .from('products')
         .select('*')
-        .eq('tenant_id', cleanTenantId)
-        .eq('is_active', true);
+        .eq('tenant_id', cleanTenantId);
+
+      if (sellerId) {
+        query = query.eq('seller_id', sellerId);
+      } else {
+        query = query.eq('is_active', true); // Customers only see active products
+      }
 
       // Apply Filters
-      if (filters.searchQuery) {
-        query = query.ilike('name', `%${filters.searchQuery}%`);
-      }
-      
-      if (filters.minPrice !== undefined) {
-        query = query.gte('price', filters.minPrice);
-      }
-      
-      if (filters.maxPrice !== undefined) {
-        query = query.lte('price', filters.maxPrice);
-      }
-      
-      if (filters.inStock === true) {
-        query = query.gt('stock', 0);
-      }
+      if (filters.searchQuery) query = query.ilike('name', `%${filters.searchQuery}%`);
+      if (filters.minPrice !== undefined) query = query.gte('price', filters.minPrice);
+      if (filters.maxPrice !== undefined) query = query.lte('price', filters.maxPrice);
+      if (filters.inStock === true) query = query.gt('stock', 0);
 
-      // Apply Sorting
-      if (filters.sortBy === 'price-low-high') {
-        query = query.order('price', { ascending: true });
-      } else if (filters.sortBy === 'price-high-low') {
-        query = query.order('price', { ascending: false });
-      } else {
-        query = query.order('created_at', { ascending: false });
-      }
+      // Sorting
+      if (filters.sortBy === 'price-low-high') query = query.order('price', { ascending: true });
+      else if (filters.sortBy === 'price-high-low') query = query.order('price', { ascending: false });
+      else query = query.order('created_at', { ascending: false });
 
       query = query.range(pageOffset, pageOffset + pageSize - 1);
 
       const { data, error } = await query;
-
-      if (error) {
-        console.error('Supabase error:', error);
-        throw error;
-      }
+      if (error) throw error;
 
       const fetchedCount = data?.length || 0;
-
-      // Enrich products with category information from detail tables
       const enrichedProducts: Product[] = [];
 
       if (data && data.length > 0) {
@@ -172,21 +182,12 @@ export const useProductStore = create<ProductState>((set, get) => ({
             : Promise.resolve({ data: [] }),
         ]);
 
-        const medicineMap = new Map((medicineDetails.data || []).map((m: any) => [m.product_id, { category: m.category, discount_pct: m.discount_pct, brand: m.brand, mrp: m.mrp }]));
-        const clothesMap = new Map((clothesDetails.data || []).map((c: any) => [c.product_id, { category: c.category, discount_pct: c.discount_pct, brand: c.brand, mrp: c.mrp }]));
-        const supermarketMap = new Map((supermarketDetails.data || []).map((s: any) => [s.product_id, { category: s.category, discount_pct: s.discount_pct, brand: s.brand, mrp: s.mrp }]));
+        const medicineMap = new Map((medicineDetails.data || []).map((m: any) => [m.product_id, m]));
+        const clothesMap = new Map((clothesDetails.data || []).map((c: any) => [c.product_id, c]));
+        const supermarketMap = new Map((supermarketDetails.data || []).map((s: any) => [s.product_id, s]));
 
         for (const product of data) {
-          let extra: any;
-
-          if (product.template_type === 'medicines') {
-            extra = medicineMap.get(product.id);
-          } else if (product.template_type === 'clothes') {
-            extra = clothesMap.get(product.id);
-          } else if (product.template_type === 'supermarket') {
-            extra = supermarketMap.get(product.id);
-          }
-
+          const extra = medicineMap.get(product.id) || clothesMap.get(product.id) || supermarketMap.get(product.id);
           enrichedProducts.push({
             ...product,
             category: extra?.category,
@@ -197,24 +198,19 @@ export const useProductStore = create<ProductState>((set, get) => ({
         }
       }
 
-      set((state) => {
-        const newProducts = pageOffset === 0 ? enrichedProducts : [...state.products, ...enrichedProducts];
-        return {
-          products: newProducts as Product[],
-          loading: false,
-          lastFetchCount: fetchedCount,
-        };
-      });
+      set((state) => ({
+        products: pageOffset === 0 ? enrichedProducts : [...state.products, ...enrichedProducts],
+        loading: false,
+        lastFetchCount: fetchedCount,
+        lastFetched: Date.now()
+      }));
 
       return fetchedCount;
     } catch (error: any) {
       console.error('Error fetching products:', error);
-      set({
-        error: error.message || 'Failed to fetch products',
-        loading: false,
-        lastFetchCount: 0,
-      });
+      set({ error: error.message, loading: false });
       return 0;
     }
   },
+  clearCache: () => set({ lastFetched: null, products: [] }),
 }));

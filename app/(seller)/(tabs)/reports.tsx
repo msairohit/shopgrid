@@ -16,8 +16,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
-import { supabase } from '../../../lib/supabase';
-import { useAuthStore } from '../../../store/authStore';
+import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/authStore';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -297,9 +297,7 @@ export default function SalesReports() {
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#111827" />
-        </TouchableOpacity>
+        <View style={styles.headerBtn} />
         <View style={styles.titleContainer}>
           <Text style={styles.headerTitle}>Sales Reports</Text>
           <Text style={styles.headerSub}>{getRangeLabel()}</Text>

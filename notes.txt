@@ -19,8 +19,16 @@ add an ai chat as well where user can tell their issues and ai will suggest the 
 when we click on product image, it should open in fullscreen.
 mark as delivered should be in the hands of delivery agents and not seller. add a detailed page to upload proof, otp and then valdiate and update delivered.
 add customer ratings and review as well, mainly for clothes.
+total revenu today calculations should be accurate and percentage from yesterday also should be proper.
 
-
+in edit seller profile, show email as well but only give option to change profile picture and name. disable both email and phone number.
+should get app version and tiers from original values.
+delivery partners should be related to sellers. i.e., a seller can have multiple delivery partners and a delivery partner can be assigned to multiple sellers.
+test complete order flow with multiple sellers. in both perspectives from 2 sellers and 1 customer.
+customers button is not required in the seller dashbaord.
+if u have 2 items in order for same seller and one item is packed and one is shipped, wll the order be shown in 2 places? how is this handled? 
+test multi item order flow thorughly, and deliver option is coming for seller but it should only come for delivery agents.
+continue testing from seller screen for each functionality.
 
 npx expo prebuild (to generate the native android and ios code. not eject, still can use expo related stuff but can be used to build the apps locally.)
 npx expo run:android --variant debug (connect the mobile to laptop and run this cmd to build the app, generate the apk and install to the mobile with hot reload, connceted to dev server.)

@@ -4,7 +4,8 @@ import {
     ScrollView,
     StyleSheet,
     Text,
-    TouchableOpacity
+    TouchableOpacity,
+    View,
 } from 'react-native';
 
 interface CategoryFilter {
@@ -50,14 +51,10 @@ export const CategoryFilterChips: React.FC<CategoryFilterChipsProps> = ({
 }) => {
     const getCategoriesForType = (): CategoryFilter[] => {
         switch (categoryType) {
-            case 'medicines':
-                return MEDICINES_CATEGORIES;
-            case 'clothes':
-                return CLOTHES_CATEGORIES;
-            case 'supermarket':
-                return SUPERMARKET_CATEGORIES;
-            default:
-                return [];
+            case 'medicines': return MEDICINES_CATEGORIES;
+            case 'clothes': return CLOTHES_CATEGORIES;
+            case 'supermarket': return SUPERMARKET_CATEGORIES;
+            default: return [];
         }
     };
 
@@ -70,72 +67,82 @@ export const CategoryFilterChips: React.FC<CategoryFilterChipsProps> = ({
             style={styles.container}
             contentContainerStyle={styles.contentContainer}
         >
-            {categories.map((category) => (
-                <TouchableOpacity
-                    key={category.id}
-                    style={[
-                        styles.chip,
-                        selectedCategory === category.id && styles.chipActive,
-                    ]}
-                    onPress={() => onCategoryChange(category.id)}
-                    activeOpacity={0.7}
-                >
-                    {category.icon && (
-                        <MaterialCommunityIcons
-                            name={category.icon}
-                            size={16}
-                            color={
-                                selectedCategory === category.id ? '#ffffff' : '#6b7280'
-                            }
-                            style={styles.chipIcon}
-                        />
-                    )}
-                    <Text
+            {categories.map((category) => {
+                const isActive = selectedCategory === category.id;
+                return (
+                    <TouchableOpacity
+                        key={category.id}
                         style={[
-                            styles.chipText,
-                            selectedCategory === category.id && styles.chipTextActive,
+                            styles.chip,
+                            isActive && styles.chipActive,
                         ]}
+                        onPress={() => onCategoryChange(category.id)}
+                        activeOpacity={0.8}
                     >
-                        {category.name}
-                    </Text>
-                </TouchableOpacity>
-            ))}
+                        <View style={[styles.iconBox, isActive && styles.iconBoxActive]}>
+                            {category.icon && (
+                                <MaterialCommunityIcons
+                                    name={category.icon}
+                                    size={16}
+                                    color={isActive ? '#3b82f6' : '#64748b'}
+                                />
+                            )}
+                        </View>
+                        <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
+                            {category.name}
+                        </Text>
+                    </TouchableOpacity>
+                );
+            })}
         </ScrollView>
     );
 };
 
 const styles = StyleSheet.create({
     container: {
-        marginVertical: 12,
+        marginVertical: 16,
     },
     contentContainer: {
-        paddingHorizontal: 16,
-        gap: 8,
+        paddingHorizontal: 20,
+        gap: 12,
     },
     chip: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 20,
-        backgroundColor: '#f3f4f6',
-        borderWidth: 1,
-        borderColor: '#e5e7eb',
-        gap: 6,
+        paddingHorizontal: 6,
+        paddingVertical: 6,
+        paddingRight: 16,
+        borderRadius: 16,
+        backgroundColor: '#f8fafc',
+        borderWidth: 1.5,
+        borderColor: '#f1f5f9',
+        gap: 8,
     },
     chipActive: {
-        backgroundColor: '#3b82f6',
+        backgroundColor: '#eff6ff',
         borderColor: '#3b82f6',
     },
-    chipIcon: {
-        marginRight: 0,
+    iconBox: {
+        width: 32,
+        height: 32,
+        borderRadius: 10,
+        backgroundColor: '#ffffff',
+        justifyContent: 'center',
+        alignItems: 'center',
+        shadowColor: '#000',
+        shadowOpacity: 0.05,
+        shadowRadius: 3,
+        shadowOffset: { width: 0, height: 1 },
+    },
+    iconBoxActive: {
+        backgroundColor: '#ffffff',
     },
     chipText: {
-        fontSize: 13,
-        fontWeight: '500',
-        color: '#6b7280',
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#64748b',
     },
     chipTextActive: {
-        color: '#ffffff',
+        color: '#1e40af',
     },
 });

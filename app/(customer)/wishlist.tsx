@@ -64,7 +64,7 @@ export default function WishlistScreen() {
             <Text style={styles.emptySubText}>Save items you love to find them later.</Text>
             <TouchableOpacity 
                 style={styles.browseButton} 
-                onPress={() => router.replace('/(customer)/home')}
+                onPress={() => router.replace('/(customer)/')}
             >
                 <Text style={styles.browseButtonText}>Browse Products</Text>
             </TouchableOpacity>

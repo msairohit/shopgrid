@@ -22,10 +22,19 @@ interface OrderItem {
     quantity: number;
     price_at_purchase: number;
     discount_pct: number;
+    status: string;
+    delivery_agent_id: string;
+    delivery_agent?: {
+        name: string;
+        phone: string;
+    };
     products: {
         name: string;
         images: string[];
         template_type: string;
+        seller: {
+            full_name: string;
+        };
     };
 }
 
@@ -71,7 +80,15 @@ export default function OrderTrackingScreen() {
                         quantity,
                         price_at_purchase,
                         discount_pct,
-                        products (name, images, template_type)
+                        status,
+                        delivery_agent_id,
+                        delivery_agent:delivery_agent_id (name, phone),
+                        products (
+                            name, 
+                            images, 
+                            template_type,
+                            seller:users!products_seller_id_fkey(full_name)
+                        )
                     )
                 `)
                 .eq('id', id)
@@ -228,26 +245,46 @@ export default function OrderTrackingScreen() {
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Order Summary</Text>
                     {order.order_items.map((item) => (
-                        <TouchableOpacity 
-                            key={item.id} 
-                            style={styles.orderItem}
-                            onPress={() => navigateToProduct(item.product_id, item.products.template_type)}
-                            activeOpacity={0.7}
-                        >
-                            <Image 
-                                source={{ uri: item.products.images?.[0] || 'https://via.placeholder.com/60' }} 
-                                style={styles.itemImage}
-                            />
-                            <View style={styles.itemDetails}>
-                                <Text style={styles.itemName} numberOfLines={1}>{item.products.name}</Text>
-                                <Text style={styles.itemQty}>Qty: {item.quantity}</Text>
-                            </View>
-                            <View style={styles.itemPriceAction}>
-                                <Text style={styles.itemPrice}>₹{(item.price_at_purchase * item.quantity).toLocaleString('en-IN')}</Text>
-                                <Ionicons name="chevron-forward" size={14} color="#D1D5DB" />
-                            </View>
-                        </TouchableOpacity>
+                        <View key={item.id} style={styles.itemContainer}>
+                            <TouchableOpacity 
+                                style={styles.orderItem}
+                                onPress={() => navigateToProduct(item.product_id, item.products.template_type)}
+                                activeOpacity={0.7}
+                            >
+                                <Image 
+                                    source={{ uri: item.products.images?.[0] || 'https://via.placeholder.com/60' }} 
+                                    style={styles.itemImage}
+                                />
+                                <View style={styles.itemDetails}>
+                                    <View style={styles.itemHeader}>
+                                        <Text style={styles.itemName} numberOfLines={1}>{item.products.name}</Text>
+                                        <View style={[styles.itemStatusBadge, { backgroundColor: item.status === 'Delivered' ? '#D1FAE5' : '#FEF3C7' }]}>
+                                            <Text style={[styles.itemStatusText, { color: item.status === 'Delivered' ? '#059669' : '#D97706' }]}>
+                                                {item.status || 'Placed'}
+                                            </Text>
+                                        </View>
+                                    </View>
+                                    <Text style={styles.itemSeller}>Seller: {item.products.seller.full_name}</Text>
+                                    <Text style={styles.itemQty}>Qty: {item.quantity} • ₹{(item.price_at_purchase * item.quantity).toLocaleString('en-IN')}</Text>
+                                </View>
+                            </TouchableOpacity>
+
+                            {/* Item Delivery Partner info */}
+                            {item.delivery_agent && (
+                                <View style={styles.itemAgentInfo}>
+                                    <MaterialCommunityIcons name="truck-delivery-outline" size={14} color="#4F46E5" />
+                                    <Text style={styles.agentTinyText}>
+                                        Delivery Partner: <Text style={{ fontWeight: '700' }}>{item.delivery_agent.name}</Text> ({item.delivery_agent.phone})
+                                    </Text>
+                                </View>
+                            )}
+                        </View>
                     ))}
+
+                    <View style={styles.timelinesNotice}>
+                        <Ionicons name="time-outline" size={14} color="#6B7280" />
+                        <Text style={styles.timelinesText}>Fulfillment timelines vary with each merchant.</Text>
+                    </View>
 
                     <View style={styles.divider} />
 
@@ -580,5 +617,55 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: '#111827',
         marginRight: 8,
+    },
+    itemContainer: {
+        marginBottom: 16,
+    },
+    itemHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 2,
+    },
+    itemStatusBadge: {
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 4,
+    },
+    itemStatusText: {
+        fontSize: 10,
+        fontWeight: '700',
+    },
+    itemSeller: {
+        fontSize: 12,
+        color: '#6B7280',
+        marginBottom: 2,
+    },
+    itemAgentInfo: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: '#F5F3FF',
+        padding: 8,
+        borderRadius: 8,
+        marginTop: 4,
+    },
+    agentTinyText: {
+        fontSize: 11,
+        color: '#4F46E5',
+    },
+    timelinesNotice: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: '#F9FAFB',
+        padding: 10,
+        borderRadius: 8,
+        marginTop: 8,
+    },
+    timelinesText: {
+        fontSize: 11,
+        color: '#6B7280',
+        fontStyle: 'italic',
     },
 });

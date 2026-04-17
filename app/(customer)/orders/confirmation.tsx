@@ -140,7 +140,7 @@ export default function OrderConfirmationScreen() {
 
                     <TouchableOpacity 
                         style={styles.secondaryBtn}
-                        onPress={() => router.replace('/(customer)/home')}
+                        onPress={() => router.replace('/(customer)/')}
                     >
                         <Text style={styles.secondaryBtnText}>Continue Shopping</Text>
                     </TouchableOpacity>
