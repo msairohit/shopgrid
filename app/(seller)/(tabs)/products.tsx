@@ -33,7 +33,7 @@ import { useProductStore, Product } from '@/store/productStore';
 
 const { width } = Dimensions.get('window');
 
-type FilterType = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'hidden';
+type FilterType = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'expiring' | 'hidden';
 
 export default function ProductCatalogue() {
   const router = useRouter();
@@ -144,6 +144,15 @@ export default function ProductCatalogue() {
       if (activeFilter === 'in_stock') matchesFilter = p.stock > alertLevel;
       if (activeFilter === 'low_stock') matchesFilter = p.stock > 0 && p.stock <= alertLevel;
       if (activeFilter === 'out_of_stock') matchesFilter = p.stock === 0;
+      if (activeFilter === 'expiring') {
+        if (!p.expiry_date) matchesFilter = false;
+        else {
+          const expiryDate = new Date(p.expiry_date);
+          const thirtyDaysFromNow = new Date();
+          thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
+          matchesFilter = expiryDate <= thirtyDaysFromNow && expiryDate >= new Date();
+        }
+      }
       if (activeFilter === 'hidden') matchesFilter = !p.is_active;
 
       return matchesSearch && matchesFilter;
@@ -313,6 +322,7 @@ export default function ProductCatalogue() {
             { type: 'in_stock', label: 'In Stock', icon: 'check-circle' },
             { type: 'low_stock', label: 'Low Stock', icon: 'alert-triangle' },
             { type: 'out_of_stock', label: 'Out of Stock', icon: 'slash' },
+            { type: 'expiring', label: 'Expiring', icon: 'calendar' },
             { type: 'hidden', label: 'Hidden', icon: 'eye-off' },
           ]}
           keyExtractor={item => item.type}

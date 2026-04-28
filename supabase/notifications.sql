@@ -81,3 +81,101 @@ CREATE TRIGGER on_product_stock_increase
     AFTER UPDATE OF stock ON products
     FOR EACH ROW
     EXECUTE FUNCTION notify_wishlist_stock();
+
+-- Trigger for New Order Item (Notify Seller)
+CREATE OR REPLACE FUNCTION notify_seller_new_order_item()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_seller_id UUID;
+    v_product_name TEXT;
+BEGIN
+    SELECT seller_id, name INTO v_seller_id, v_product_name
+    FROM products
+    WHERE id = NEW.product_id;
+
+    IF v_seller_id IS NOT NULL THEN
+        INSERT INTO notifications (user_id, title, body, type, data)
+        VALUES (
+            v_seller_id,
+            'New Order Received! 📦',
+            'You have a new order for ' || v_product_name || '.',
+            'seller_new_order',
+            jsonb_build_object('order_id', NEW.order_id, 'order_item_id', NEW.id, 'product_id', NEW.product_id)
+        );
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_order_item_created ON order_items;
+CREATE TRIGGER on_order_item_created
+    AFTER INSERT ON order_items
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_seller_new_order_item();
+
+-- Trigger for Agent Assigned to Item (Notify Seller)
+CREATE OR REPLACE FUNCTION notify_seller_agent_assigned()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_seller_id UUID;
+    v_agent_name TEXT;
+    v_product_name TEXT;
+BEGIN
+    IF (OLD.delivery_agent_id IS NULL AND NEW.delivery_agent_id IS NOT NULL) OR 
+       (OLD.delivery_agent_id IS DISTINCT FROM NEW.delivery_agent_id) THEN
+        
+        SELECT seller_id, name INTO v_seller_id, v_product_name
+        FROM products
+        WHERE id = NEW.product_id;
+
+        SELECT name INTO v_agent_name
+        FROM delivery_agents
+        WHERE id = NEW.delivery_agent_id;
+
+        IF v_seller_id IS NOT NULL THEN
+            INSERT INTO notifications (user_id, title, body, type, data)
+            VALUES (
+                v_seller_id,
+                'Agent Assigned 🚚',
+                'Agent ' || COALESCE(v_agent_name, 'Unknown') || ' has been assigned to pick up ' || v_product_name || '.',
+                'seller_agent_assigned',
+                jsonb_build_object('order_id', NEW.order_id, 'order_item_id', NEW.id, 'agent_id', NEW.delivery_agent_id)
+            );
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_order_item_agent_assigned ON order_items;
+CREATE TRIGGER on_order_item_agent_assigned
+    AFTER UPDATE OF delivery_agent_id ON order_items
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_seller_agent_assigned();
+
+-- Trigger for Order Cancelled (Notify all affected Sellers)
+CREATE OR REPLACE FUNCTION notify_sellers_order_cancelled()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF OLD.status IS DISTINCT FROM NEW.status AND NEW.status = 'Cancelled' THEN
+        INSERT INTO notifications (user_id, title, body, type, data)
+        SELECT DISTINCT
+            p.seller_id,
+            'Order Cancelled ❌',
+            'Order #' || substring(NEW.id::text, 1, 8) || ' has been cancelled by the customer.',
+            'seller_order_cancelled',
+            jsonb_build_object('order_id', NEW.id)
+        FROM order_items oi
+        JOIN products p ON oi.product_id = p.id
+        WHERE oi.order_id = NEW.id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_order_cancelled ON orders;
+CREATE TRIGGER on_order_cancelled
+    AFTER UPDATE OF status ON orders
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_sellers_order_cancelled();
+

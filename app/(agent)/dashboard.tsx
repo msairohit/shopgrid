@@ -55,28 +55,27 @@ export default function AgentDashboard() {
     if (!user?.id) return;
     setLoading(true);
     try {
-      // Find orders currently assigned to this agent
-      // We look at the latest delivery_tracking entry for each order
+      // 1. Find orders where this agent is assigned to at least one item
       const { data, error } = await supabase
         .from('orders')
         .select(`
           id, status, total, created_at, delivery_address,
           customer:users (full_name, phone),
-          delivery_tracking!inner(agent_id, status)
+          order_items!inner(id, delivery_agent_id, status)
         `)
-        .eq('delivery_tracking.agent_id', user.id)
+        .eq('order_items.delivery_agent_id', user.id)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
 
-      // Filter by tab
+      // 2. Filter by tab
       const filtered = (data || []).filter((o: any) => {
         const isCompleted = o.status === 'Delivered';
         return activeTab === 'Completed' ? isCompleted : !isCompleted;
       });
 
-      // Filter duplicates (since multiple tracking entries might exist for same agent/order)
-      const unique = filtered.filter((v, i, a) => a.findIndex(t => t.id === v.id) === i);
+      // 3. Deduplicate (PostgreSQL join might return multiple rows per order)
+      const unique = Array.from(new Map(filtered.map(item => [item.id, item])).values());
 
       setOrders(unique as any);
     } catch (e: any) {
@@ -102,24 +101,59 @@ export default function AgentDashboard() {
   const handleUpdateStatus = async (orderId: string, newStatus: string) => {
     try {
       setSubmitting(true);
-      const { error: orderError } = await supabase
-        .from('orders')
+      
+      // 1. Update status for all items assigned to THIS agent in this order
+      const { error: itemError } = await supabase
+        .from('order_items')
         .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', orderId);
+        .eq('order_id', orderId)
+        .eq('delivery_agent_id', user?.id);
 
-      if (orderError) throw orderError;
+      if (itemError) throw itemError;
 
+      // 2. Check if ALL items in the order have reached this level to update global status
+      const { data: allItems } = await supabase
+        .from('order_items')
+        .select('status')
+        .eq('order_id', orderId);
+
+      const statusHierarchy: Record<string, number> = {
+        'placed': 0, 'packed': 1, 'agent assigned': 1, 'shipped': 2, 'out for delivery': 3, 'delivered': 4
+      };
+      const targetLevel = statusHierarchy[newStatus.toLowerCase()] || 0;
+      const allReached = (allItems || []).every(i => {
+        const s = (i.status || 'placed').toLowerCase();
+        return (statusHierarchy[s] || 0) >= targetLevel;
+      });
+
+      if (allReached) {
+        const { error: orderError } = await supabase
+          .from('orders')
+          .update({ status: newStatus, updated_at: new Date().toISOString() })
+          .eq('id', orderId);
+        if (orderError) throw orderError;
+      }
+
+      // 3. Insert tracking record
       await supabase.from('delivery_tracking').insert({
         order_id: orderId,
         agent_id: user?.id,
         status: newStatus,
-        notes: `Update by agent ${user?.full_name}`
+        notes: allReached 
+          ? `Status updated to ${newStatus} by agent ${user?.full_name}. Global status synced.`
+          : `Items updated to ${newStatus} by agent ${user?.full_name}. Waiting for other items.`
       });
 
-      Alert.alert('Success', `Order marked as ${newStatus}`);
-      if (selectedOrder) setSelectedOrder({ ...selectedOrder, status: newStatus });
+      Alert.alert('Success', `Items marked as ${newStatus}`);
+      if (selectedOrder) {
+        setSelectedOrder({ 
+          ...selectedOrder, 
+          status: allReached ? newStatus : selectedOrder.status 
+        });
+      }
       fetchAssignedOrders();
     } catch (e) {
+      console.error('Error updating status:', e);
       Alert.alert('Error', 'Failed to update status');
     } finally {
       setSubmitting(false);
@@ -131,18 +165,18 @@ export default function AgentDashboard() {
     try {
       const { data, error } = await supabase
         .from('order_items')
-        .select('quantity, products(name)')
+        .select('quantity, price_at_purchase, products(name)')
         .eq('order_id', item.id);
       
       if (error) throw error;
       
-      // PostgREST sometimes returns an array for joins, ensure we extract the name
-      const itemsWithNamedProducts = (data || []).map((oi: any) => ({
+      const itemsWithDetails = (data || []).map((oi: any) => ({
         ...oi,
-        productName: oi.products?.name || (Array.isArray(oi.products) ? oi.products[0]?.name : 'Unknown Product')
+        productName: oi.products?.name || (Array.isArray(oi.products) ? oi.products[0]?.name : 'Unknown Product'),
+        price: oi.price_at_purchase || 0
       }));
 
-      setSelectedOrder({ ...item, items: itemsWithNamedProducts });
+      setSelectedOrder({ ...item, items: itemsWithDetails });
     } catch (e) {
       console.error('Error fetching items:', e);
     } finally {
@@ -161,25 +195,51 @@ export default function AgentDashboard() {
       const orderId = selectedOrder?.id;
       if (!orderId) return;
 
-      const { error: orderError } = await supabase
-        .from('orders')
+      // 1. Update status for all items assigned to THIS agent in this order
+      const { error: itemError } = await supabase
+        .from('order_items')
         .update({ status: 'Delivered', updated_at: new Date().toISOString() })
-        .eq('id', orderId);
+        .eq('order_id', orderId)
+        .eq('delivery_agent_id', user?.id);
 
-      if (orderError) throw orderError;
+      if (itemError) throw itemError;
 
+      // 2. Check if ALL items in the order are delivered
+      const { data: allItems } = await supabase
+        .from('order_items')
+        .select('status')
+        .eq('order_id', orderId);
+      
+      const statusHierarchy: Record<string, number> = {
+        'placed': 0, 'packed': 1, 'agent assigned': 1, 'shipped': 2, 'out for delivery': 3, 'delivered': 4
+      };
+
+      const minStatus = Math.min(...(allItems || []).map(i => statusHierarchy[(i.status || 'placed').toLowerCase()] || 0));
+      
+      if (minStatus >= 4) {
+        const { error: orderError } = await supabase
+          .from('orders')
+          .update({ status: 'Delivered', updated_at: new Date().toISOString() })
+          .eq('id', orderId);
+        if (orderError) throw orderError;
+      }
+
+      // 3. Insert tracking record
       await supabase.from('delivery_tracking').insert({
         order_id: orderId,
         agent_id: user?.id,
         status: 'Delivered',
-        notes: `Delivery completed by agent. Proof uploaded and OTP verified.`
+        notes: minStatus >= 4
+          ? `Delivery completed by agent ${user?.full_name}. OTP verified. Global status set to Delivered.`
+          : `Items delivered by agent ${user?.full_name}. OTP verified. Waiting for other items in order.`
       });
 
       setShowProofModal(false);
       setShowDetail(false);
-      Alert.alert('Success', 'Order delivered successfully!');
+      Alert.alert('Success', 'Delivery recorded successfully!');
       fetchAssignedOrders();
     } catch (e) {
+      console.error('Error completing delivery:', e);
       Alert.alert('Error', 'Failed to complete delivery');
     } finally {
       setSubmitting(false);
@@ -227,8 +287,14 @@ export default function AgentDashboard() {
       </View>
 
       <View style={styles.orderFooter}>
-        <Text style={styles.totalText}>₹{item.total.toLocaleString()}</Text>
-        <Feather name="chevron-right" size={18} color="#9CA3AF" />
+        <View>
+          <Text style={styles.collectLabel}>CASH TO COLLECT</Text>
+          <Text style={styles.totalText}>₹{item.total.toLocaleString()}</Text>
+        </View>
+        <View style={styles.viewDetailsBtn}>
+          <Text style={styles.viewDetailsText}>Details</Text>
+          <Feather name="chevron-right" size={16} color="#0EA5E9" />
+        </View>
       </View>
     </TouchableOpacity>
   );
@@ -300,7 +366,16 @@ export default function AgentDashboard() {
                 </View>
 
                 <View style={styles.infoSection}>
-                  <Text style={styles.sectionLabel}>DELIVERY ADDRESS</Text>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={styles.sectionLabel}>DELIVERY ADDRESS</Text>
+                    <TouchableOpacity 
+                      style={styles.navBtn} 
+                      onPress={() => Alert.alert('Navigate', 'Opening Maps for ' + selectedOrder.delivery_address?.pincode)}
+                    >
+                      <Feather name="navigation" size={14} color="#0EA5E9" />
+                      <Text style={styles.navBtnText}>Navigate</Text>
+                    </TouchableOpacity>
+                  </View>
                   <Text style={styles.addressDetail}>
                     {selectedOrder.delivery_address?.name}{"\n"}
                     {selectedOrder.delivery_address?.address_line1}{"\n"}
@@ -310,18 +385,44 @@ export default function AgentDashboard() {
 
                 <View style={styles.infoSection}>
                   <Text style={styles.sectionLabel}>ORDER STATUS</Text>
-                  <View style={[styles.statusBadgeLarge, { backgroundColor: selectedOrder.status === 'Delivered' ? '#D1FAE5' : '#DBEAFE' }]}>
-                    <Text style={[styles.statusTextLarge, { color: selectedOrder.status === 'Delivered' ? '#059669' : '#1D4ED8' }]}>{selectedOrder.status}</Text>
+                  <View style={styles.statusRow}>
+                    <View style={[styles.statusBadgeLarge, { backgroundColor: selectedOrder.status === 'Delivered' ? '#D1FAE5' : '#DBEAFE' }]}>
+                      <Text style={[styles.statusTextLarge, { color: selectedOrder.status === 'Delivered' ? '#059669' : '#1D4ED8' }]}>{selectedOrder.status}</Text>
+                    </View>
+                    <View style={styles.paymentBadge}>
+                      <MaterialIcons name="payments" size={16} color="#059669" />
+                      <Text style={styles.paymentBadgeText}>Cash on Delivery</Text>
+                    </View>
                   </View>
                 </View>
 
                 <View style={styles.infoSection}>
-                  <Text style={styles.sectionLabel}>ITEMS</Text>
+                  <Text style={styles.sectionLabel}>ITEMS TO DELIVER</Text>
                   {loadingItems ? (
                     <ActivityIndicator size="small" color="#0EA5E9" />
-                  ) : selectedOrder.items?.map((item, idx) => (
-                    <Text key={idx} style={styles.itemText}>• {item.quantity}x {item.productName}</Text>
-                  ))}
+                  ) : (
+                    <View style={styles.itemsList}>
+                      {selectedOrder.items?.map((item, idx) => (
+                        <View key={idx} style={styles.itemRowDetail}>
+                          <View style={styles.itemInfoCol}>
+                            <Text style={styles.itemTitleDetail}>{item.productName}</Text>
+                            <Text style={styles.itemSubDetail}>{item.quantity} units x ₹{item.price.toLocaleString()}</Text>
+                          </View>
+                          <Text style={styles.itemTotalDetail}>₹{(item.quantity * item.price).toLocaleString()}</Text>
+                        </View>
+                      ))}
+                      <View style={styles.itemDivider} />
+                      <View style={styles.collectionSummary}>
+                        <View>
+                          <Text style={styles.collectionLabel}>TOTAL AMOUNT TO COLLECT</Text>
+                          <Text style={styles.collectionValue}>₹{selectedOrder.total.toLocaleString()}</Text>
+                        </View>
+                        <View style={styles.cashIconWrap}>
+                          <MaterialIcons name="account-balance-wallet" size={24} color="#059669" />
+                        </View>
+                      </View>
+                    </View>
+                  )}
                 </View>
 
                 {activeTab === 'Active' && (
@@ -439,21 +540,43 @@ const styles = StyleSheet.create({
   addressInfo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
   addressText: { fontSize: 13, color: '#6B7280', flex: 1 },
   orderFooter: { borderTopWidth: 1, borderTopColor: '#F3F4F6', paddingTop: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  totalText: { fontSize: 16, fontWeight: '800', color: '#0EA5E9' },
+  collectLabel: { fontSize: 10, color: '#9CA3AF', fontWeight: '700', marginBottom: 2 },
+  totalText: { fontSize: 18, fontWeight: '800', color: '#111827' },
+  viewDetailsBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F0F9FF', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  viewDetailsText: { fontSize: 13, color: '#0EA5E9', fontWeight: '700' },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '80%' },
+  modalContent: { backgroundColor: '#FFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '90%' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   modalTitle: { fontSize: 20, fontWeight: '800', color: '#111827' },
   modalBody: { marginBottom: 20 },
   infoSection: { marginBottom: 24 },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: '#9CA3AF', marginBottom: 8, letterSpacing: 1 },
+  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  navBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F0F9FF', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  navBtnText: { fontSize: 12, fontWeight: '700', color: '#0EA5E9' },
   customerLabel: { fontSize: 18, fontWeight: '700', color: '#111827' },
   phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   phoneText: { fontSize: 16, color: '#0EA5E9', fontWeight: '600' },
   addressDetail: { fontSize: 15, color: '#4B5563', lineHeight: 22 },
-  statusBadgeLarge: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  statusBadgeLarge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
   statusTextLarge: { fontSize: 14, fontWeight: '700' },
+  paymentBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#D1FAE5', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  paymentBadgeText: { fontSize: 12, fontWeight: '700', color: '#059669' },
+  
+  itemsList: { backgroundColor: '#F9FAFB', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: '#F3F4F6' },
+  itemRowDetail: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  itemInfoCol: { flex: 1 },
+  itemTitleDetail: { fontSize: 14, fontWeight: '600', color: '#374151' },
+  itemSubDetail: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  itemTotalDetail: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  itemDivider: { height: 1, backgroundColor: '#E5E7EB', marginVertical: 12, borderStyle: 'dashed' },
+  collectionSummary: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  collectionLabel: { fontSize: 10, fontWeight: '700', color: '#6B7280', marginBottom: 4 },
+  collectionValue: { fontSize: 20, fontWeight: '900', color: '#059669' },
+  cashIconWrap: { backgroundColor: '#D1FAE5', padding: 10, borderRadius: 12 },
+
   itemText: { fontSize: 14, color: '#4B5563', marginBottom: 4 },
   actionSection: { marginTop: 10 },
   infoNote: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#F9FAFB', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#E5E7EB' },

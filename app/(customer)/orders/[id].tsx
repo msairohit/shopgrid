@@ -122,7 +122,7 @@ export default function OrderTrackingScreen() {
         fetchOrderDetails();
 
         // Realtime subscription for status updates
-        const subscription = supabase
+        const orderSub = supabase
             .channel(`order-${id}`)
             .on('postgres_changes', { 
                 event: 'UPDATE', 
@@ -131,11 +131,27 @@ export default function OrderTrackingScreen() {
                 filter: `id=eq.${id}`
             }, (payload) => {
                 setOrder(prev => prev ? { ...prev, status: payload.new.status } : null);
+                // Also fetch to get latest tracking
+                fetchOrderDetails();
+            })
+            .subscribe();
+
+        const itemsSub = supabase
+            .channel(`order-items-${id}`)
+            .on('postgres_changes', {
+                event: 'UPDATE',
+                schema: 'public',
+                table: 'order_items',
+                filter: `order_id=eq.${id}`
+            }, () => {
+                // Re-fetch everything when any item changes
+                fetchOrderDetails();
             })
             .subscribe();
 
         return () => {
-            subscription.unsubscribe();
+            orderSub.unsubscribe();
+            itemsSub.unsubscribe();
         };
     }, [id]);
 

@@ -73,7 +73,7 @@ export default function NotificationsScreen() {
 
         // Navigate based on type
         if (notification.type === 'order_status' && notification.data?.order_id) {
-            router.push(`/orders/${notification.data.order_id}`);
+            router.push(`/(customer)/orders/${notification.data.order_id}`);
         } else if (notification.type === 'wishlist_stock' && notification.data?.product_id) {
             const productId = notification.data.product_id;
             useProductStore.getState().fetchProductById(productId).then(product => {

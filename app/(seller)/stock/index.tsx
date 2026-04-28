@@ -1,6 +1,6 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
@@ -10,6 +10,7 @@ type Product = {
   id: string;
   name: string;
   stock: number;
+  expiry_date?: string;
 };
 
 export default function StockManagement() {
@@ -20,7 +21,20 @@ export default function StockManagement() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'low'>(filter === 'low' ? 'low' : 'all');
+  const [activeTab, setActiveTab] = useState<'all' | 'low' | 'expiring'>(
+    filter === 'expiring' ? 'expiring' : filter === 'low' ? 'low' : 'all'
+  );
+
+  // Sync activeTab with filter param
+  useEffect(() => {
+    if (filter === 'low') {
+      setActiveTab('low');
+    } else if (filter === 'expiring') {
+      setActiveTab('expiring');
+    } else if (filter === 'all') {
+      setActiveTab('all');
+    }
+  }, [filter]);
 
   // Basic inline edit states
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
@@ -39,14 +53,36 @@ export default function StockManagement() {
     setLoading(true);
     try {
       const tenantId = String(tenant.id);
+      
+      // Fetch products and their expiry dates from both medicine and supermarket details
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, stock')
+        .select(`
+          id, 
+          name, 
+          stock,
+          medicine_details(expiry_date),
+          supermarket_details(expiry_date)
+        `)
         .eq('tenant_id', tenantId)
         .order('name');
 
       if (error) throw error;
-      setProducts(data || []);
+
+      const processed = (data || []).map(p => {
+        // Handle both array and single object returns from Supabase joins
+        const medExpiry = Array.isArray(p.medicine_details) ? p.medicine_details[0]?.expiry_date : p.medicine_details?.expiry_date;
+        const shopExpiry = Array.isArray(p.supermarket_details) ? p.supermarket_details[0]?.expiry_date : p.supermarket_details?.expiry_date;
+        
+        return {
+          id: p.id,
+          name: p.name,
+          stock: p.stock,
+          expiry_date: medExpiry || shopExpiry
+        };
+      });
+
+      setProducts(processed);
     } catch (e) {
       console.error('Error fetching stock:', e);
     } finally {
@@ -81,21 +117,44 @@ export default function StockManagement() {
     setEditingStockId(product.id);
   };
 
+  const isExpiringSoon = (expiryDate?: string) => {
+    if (!expiryDate) return false;
+    const expiry = new Date(expiryDate);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0); // Check from start of today
+    const thirtyDaysFromNow = new Date();
+    thirtyDaysFromNow.setDate(today.getDate() + 30);
+    
+    // Show anything that is either already expired or expiring in the next 30 days
+    return expiry <= thirtyDaysFromNow;
+  };
+
   // Filter products locally
   const filteredProducts = products.filter(p => {
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesTab = activeTab === 'all' || p.stock < alertLevel;
-    return matchesSearch && matchesTab;
+    if (activeTab === 'low') return matchesSearch && p.stock < alertLevel;
+    if (activeTab === 'expiring') return matchesSearch && isExpiringSoon(p.expiry_date);
+    return matchesSearch;
   });
 
   const renderStockItem = ({ item }: { item: Product }) => {
     const stockStatus = item.stock === 0 ? 'out' : item.stock < alertLevel ? 'low' : 'good';
+    const expiring = isExpiringSoon(item.expiry_date);
 
     return (
       <View style={styles.card}>
         <View style={styles.cardInfo}>
           <Text style={styles.productName} numberOfLines={1}>{item.name}</Text>
-          <Text style={styles.stockHint}>Minimum Alert Level: {alertLevel}</Text>
+          {item.expiry_date ? (
+            <View style={styles.dateRow}>
+              <Feather name="calendar" size={12} color={expiring ? '#EF4444' : '#6B7280'} />
+              <Text style={[styles.stockHint, expiring && { color: '#EF4444', fontWeight: '600' }]}>
+                Expires: {new Date(item.expiry_date).toLocaleDateString()}
+              </Text>
+            </View>
+          ) : (
+            <Text style={styles.stockHint}>Minimum Alert Level: {alertLevel}</Text>
+          )}
         </View>
 
         <View style={styles.stockControl}>
@@ -152,10 +211,21 @@ export default function StockManagement() {
           style={[styles.tabBtn, activeTab === 'low' && styles.tabBtnActive]}
           onPress={() => setActiveTab('low')}
         >
-          <Text style={[styles.tabText, activeTab === 'low' && styles.tabTextActive]}>Low Stock Alerts</Text>
+          <Text style={[styles.tabText, activeTab === 'low' && styles.tabTextActive]}>Low Stock</Text>
           {products.filter(p => p.stock < alertLevel).length > 0 && (
             <View style={styles.badgeAlert}>
               <Text style={styles.badgeAlertText}>{products.filter(p => p.stock < alertLevel).length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'expiring' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('expiring')}
+        >
+          <Text style={[styles.tabText, activeTab === 'expiring' && styles.tabTextActive]}>Expiring</Text>
+          {products.filter(p => isExpiringSoon(p.expiry_date)).length > 0 && (
+            <View style={[styles.badgeAlert, { backgroundColor: '#F97316' }]}>
+              <Text style={styles.badgeAlertText}>{products.filter(p => isExpiringSoon(p.expiry_date)).length}</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -185,10 +255,10 @@ export default function StockManagement() {
             <View style={styles.emptyState}>
               <Feather name="folder-minus" size={48} color="#D1D5DB" />
               <Text style={styles.emptyStateTitle}>
-                {activeTab === 'low' ? 'No Low Stock Items!' : 'No items found'}
+                {activeTab === 'low' ? 'No Low Stock Items!' : activeTab === 'expiring' ? 'No Expiring Items!' : 'No items found'}
               </Text>
               <Text style={styles.emptyStateSub}>
-                {activeTab === 'low' ? 'All your products are sufficiently stocked.' : 'Try adjusting your search.'}
+                {activeTab === 'low' ? 'All your products are sufficiently stocked.' : activeTab === 'expiring' ? 'All your products have safe expiry dates.' : 'Try adjusting your search.'}
               </Text>
             </View>
           }
@@ -246,14 +316,14 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
   },
   tabBtnActive: { borderBottomColor: '#0EA5E9' },
-  tabText: { fontSize: 14, fontWeight: '600', color: '#6B7280' },
+  tabText: { fontSize: 13, fontWeight: '600', color: '#6B7280' },
   tabTextActive: { color: '#0EA5E9' },
   badgeAlert: {
     backgroundColor: '#EF4444',
     borderRadius: 10,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    marginLeft: 6,
+    marginLeft: 4,
   },
   badgeAlertText: { fontSize: 10, color: '#FFF', fontWeight: 'bold' },
   searchContainer: { backgroundColor: '#FFF', paddingHorizontal: 16, paddingVertical: 12 },
@@ -286,6 +356,7 @@ const styles = StyleSheet.create({
   cardInfo: { flex: 1, paddingRight: 10 },
   productName: { fontSize: 16, fontWeight: '600', color: '#1F2937', marginBottom: 4 },
   stockHint: { fontSize: 12, color: '#6B7280' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   stockControl: { alignItems: 'flex-end' },
   stockBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   stockBadge_good: { backgroundColor: '#D1FAE5' },

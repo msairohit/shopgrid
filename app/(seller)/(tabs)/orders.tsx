@@ -5,7 +5,7 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert,
   FlatList,
@@ -48,7 +48,7 @@ function fmtFull(iso: string) {
 
 export default function OrdersList() {
   const router = useRouter();
-  const { filter } = useLocalSearchParams<{ filter?: string }>();
+  const { filter, id } = useLocalSearchParams<{ filter?: string; id?: string }>();
   const { tenant, user } = useAuthStore();
   const receiptRef = useRef<ViewShot>(null);
 
@@ -67,6 +67,15 @@ export default function OrdersList() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+
+  // Sync activeTab with filter param if it changes
+  useEffect(() => {
+    if (filter === 'pending') {
+      setActiveTab('Placed');
+    } else if (filter === 'all') {
+      setActiveTab('All');
+    }
+  }, [filter]);
   const [pickingAgentForItem, setPickingAgentForItem] = useState<string | null>(null);
   const [showGlobalAgentPicker, setShowGlobalAgentPicker] = useState(false);
 
@@ -76,6 +85,16 @@ export default function OrdersList() {
       fetchDeliveryAgents();
     }, [tenant, activeTab, filter])
   );
+
+  // Deep link: auto-open order if ID is provided
+  useEffect(() => {
+    if (id && orders.length > 0) {
+      const order = orders.find(o => o.id === id);
+      if (order) {
+        fetchOrderDetail(order);
+      }
+    }
+  }, [id, orders.length]);
 
   const fetchDeliveryAgents = async () => {
     if (!tenant?.id || !user?.id) return;
@@ -127,7 +146,7 @@ export default function OrdersList() {
   const fetchOrderDetail = async (order: any) => {
     setLoadingDetail(true);
     try {
-      // 1. Fetch fresh order details (to get the latest global status)
+      // 1. Fetch fresh order details
       const { data: freshOrder, error: orderErr } = await supabase
         .from('orders')
         .select('*, customer:users(full_name, phone)')
@@ -135,7 +154,6 @@ export default function OrdersList() {
         .single();
 
       if (orderErr) throw orderErr;
-      setSelectedOrder(freshOrder);
 
       // 2. Fetch fresh items
       const { data: items, error: itemErr } = await supabase
@@ -154,7 +172,6 @@ export default function OrdersList() {
         .eq('products.seller_id', user?.id);
 
       if (itemErr) throw itemErr;
-      setOrderItems(items || []);
 
       // 3. Fetch assigned agent from delivery_tracking
       const { data: tracker } = await supabase
@@ -166,6 +183,8 @@ export default function OrdersList() {
         .limit(1)
         .maybeSingle();
 
+      // 4. Update state ONCE to avoid flicker
+      setOrderItems(items || []);
       setSelectedOrder({
         ...freshOrder,
         assignedAgent: tracker?.agent ? (tracker.agent as any) : null
@@ -181,44 +200,54 @@ export default function OrdersList() {
 
   const updateItemStatus = async (itemId: string, newStatus: string) => {
     setUpdatingStatus(true);
-    // Optimistic Update
+    
+    // 1. Optimistic Update Local State
     const originalItems = [...orderItems];
+    const originalOrder = { ...selectedOrder };
+    
     setOrderItems(prev => prev.map(i => i.id === itemId ? { ...i, status: newStatus } : i));
 
     try {
+      // 2. Update DB for Item
       const { updateItemStatus: storeUpdateItemStatus, updateStatus: storeUpdateStatus } = useOrderStore.getState();
       await storeUpdateItemStatus(itemId, newStatus);
 
-      // AGGREGATE SYNC: Check if all of this seller's items in this order have reached this status (or further)
-      const nextItems = orderItems.map(i => i.id === itemId ? { ...i, status: newStatus } : i);
-      
+      // 3. AGGREGATE SYNC: Check ALL items for this order to decide if global status should move
+      const { data: allItems } = await supabase
+        .from('order_items')
+        .select('status')
+        .eq('order_id', selectedOrder.id);
+
       const statusHierarchy: Record<string, number> = {
          'placed': 0, 'packed': 1, 'agent assigned': 1, 'shipped': 2, 'out for delivery': 3, 'delivered': 4
       };
       
       const targetLevel = statusHierarchy[newStatus.toLowerCase()] || 0;
-      const allReached = nextItems.every(i => {
+      const allReached = (allItems || []).every(i => {
          const s = (i.status || 'placed').toLowerCase();
          return (statusHierarchy[s] || 0) >= targetLevel;
       });
 
-      if (allReached) {
+      if (allReached && (statusHierarchy[selectedOrder.status.toLowerCase()] || 0) < targetLevel) {
         await storeUpdateStatus(selectedOrder.id, newStatus);
       }
 
-      // Create tracking record (carry over agent if exists)
+      // 4. Create tracking record
       await supabase.from('delivery_tracking').insert({
         order_id: selectedOrder.id,
+        order_item_id: itemId,
         status: newStatus,
         agent_id: selectedOrder.assignedAgent?.id || null,
-        notes: allReached ? `Synced global order to ${newStatus} (all items reached).` : `Item updated to ${newStatus} by seller.`
+        notes: allReached ? `Item updated to ${newStatus}. All seller items now ${newStatus} or further.` : `Item updated to ${newStatus} by seller.`
       });
 
-      // Refresh to ensure in sync with DB
+      // 5. Final sync from DB to ensure consistency
       await fetchOrderDetail(selectedOrder);
+      fetchOrdersData(0); // Refresh list for tab counts
     } catch (e: any) {
       console.error('Update item status error:', e);
       setOrderItems(originalItems); // Rollback
+      setSelectedOrder(originalOrder);
       Alert.alert('Error', 'Could not update item status.');
     } finally {
       setUpdatingStatus(false);
@@ -226,22 +255,76 @@ export default function OrdersList() {
   };
 
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
+    if (!orderItems.length) return;
     setUpdatingStatus(true);
-    try {
-      await storeUpdateStatus(orderId, newStatus);
+    
+    const statusHierarchy: Record<string, number> = {
+      'placed': 0, 'packed': 1, 'agent assigned': 1, 'shipped': 2, 'out for delivery': 3, 'delivered': 4
+    };
+    const targetLevel = statusHierarchy[newStatus.toLowerCase()] || 0;
 
-      // Create global tracking record (carry over agent)
+    // 1. Optimistic Update (Only items with lower status)
+    const originalOrder = { ...selectedOrder };
+    const originalItems = [...orderItems];
+    
+    setOrderItems(prev => prev.map(i => {
+      const currentLevel = statusHierarchy[(i.status || 'placed').toLowerCase()] || 0;
+      if (currentLevel < targetLevel) {
+        return { ...i, status: newStatus };
+      }
+      return i;
+    }));
+    setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : prev);
+
+    try {
+      // 2. Update specific items in DB
+      const itemsToUpdate = orderItems.filter(i => {
+        const currentLevel = statusHierarchy[(i.status || 'placed').toLowerCase()] || 0;
+        return currentLevel < targetLevel;
+      });
+      const itemIds = itemsToUpdate.map(i => i.id);
+
+      if (itemIds.length > 0) {
+        const { error: itemErr } = await supabase
+          .from('order_items')
+          .update({ status: newStatus, updated_at: new Date().toISOString() })
+          .eq('order_id', orderId)
+          .in('id', itemIds);
+
+        if (itemErr) throw itemErr;
+      }
+
+      // 3. Update global order status ONLY if all items in the entire order have reached this level
+      const { data: allOrderItems } = await supabase
+        .from('order_items')
+        .select('status')
+        .eq('order_id', orderId);
+
+      const allReached = (allOrderItems || []).every(i => {
+        const currentLevel = statusHierarchy[(i.status || 'placed').toLowerCase()] || 0;
+        return currentLevel >= targetLevel;
+      });
+
+      if (allReached) {
+        const { updateStatus: storeUpdateStatus } = useOrderStore.getState();
+        await storeUpdateStatus(orderId, newStatus);
+      }
+
+      // 4. Create global tracking record
       await supabase.from('delivery_tracking').insert({
         order_id: orderId,
         status: newStatus,
         agent_id: selectedOrder.assignedAgent?.id || null,
-        notes: `Order status moved to ${newStatus}.`
+        notes: `Bulk updated ${itemIds.length} items and order to ${newStatus}. Items already further than ${newStatus} were preserved.`
       });
 
-      // Refresh to get latest data including status
+      // 5. Final Sync
       await fetchOrderDetail({ id: orderId });
+      fetchOrdersData(0); 
     } catch (e: any) {
       console.error('Update order status error:', e);
+      setOrderItems(originalItems); // Rollback
+      setSelectedOrder(originalOrder);
       Alert.alert('Error', 'Could not update order status.');
     } finally {
       setUpdatingStatus(false);
@@ -250,6 +333,22 @@ export default function OrdersList() {
 
   const assignAgent = async (orderId: string, agentId: string) => {
     setUpdatingStatus(true);
+    
+    // Optimistic Update
+    const agent = deliveryAgents.find(a => a.id === agentId);
+    if (agent) {
+      setSelectedOrder(prev => prev ? { ...prev, assignedAgent: agent } : prev);
+      setOrderItems(prev => prev.map(i => {
+        const s = (i.status || '').toLowerCase();
+        const shouldUpdateStatus = !s || s === 'placed' || s === 'packed';
+        return { 
+          ...i, 
+          delivery_agent_id: agentId,
+          status: shouldUpdateStatus ? 'Agent Assigned' : i.status 
+        };
+      }));
+    }
+
     try {
       // 1. Update order global tracking
       const { error: trackErr } = await supabase
@@ -289,6 +388,20 @@ export default function OrdersList() {
       const { assignItemAgent: storeAssignItemAgent } = useOrderStore.getState();
       await storeAssignItemAgent(itemId, agentId);
 
+      // Optimistic Update
+      setOrderItems(prev => prev.map(i => {
+        if (i.id === itemId) {
+          const s = (i.status || '').toLowerCase();
+          const shouldUpdateStatus = !s || s === 'placed' || s === 'packed';
+          return { 
+            ...i, 
+            delivery_agent_id: agentId,
+            status: shouldUpdateStatus ? 'Agent Assigned' : i.status 
+          };
+        }
+        return i;
+      }));
+
       // Sync global tracking if it's a single item order OR if no agent is assigned globally
       if (orderItems.length === 1 || !selectedOrder.assignedAgent) {
         await supabase.from('delivery_tracking').insert({
@@ -297,6 +410,12 @@ export default function OrdersList() {
           status: selectedOrder.status,
           notes: orderItems.length === 1 ? 'Synced global agent for single-item order.' : `Agent assigned starting with item ${itemId}.`
         });
+        
+        // Update global agent if applicable
+        const agent = deliveryAgents.find(a => a.id === agentId);
+        if (agent) {
+          setSelectedOrder(prev => prev ? { ...prev, assignedAgent: agent } : prev);
+        }
       }
 
       Alert.alert('Success', 'Delivery agent assigned to item.');
@@ -352,9 +471,17 @@ export default function OrdersList() {
               if (tab === 'POS Orders') return isPOS;
               if (tab === 'All') return true;
               if (isPOS) return false;
-              // Per-Item fulfillment: Show order in tab if it matches OR any of its items match
-              const itemMatch = o.order_items?.some(i => i.status === tab);
-              return o.status === tab || itemMatch;
+              
+              const matchesTab = (status: string) => {
+                const s = status?.toLowerCase();
+                const t = tab.toLowerCase();
+                if (s === t) return true;
+                if (t === 'packed' && s === 'agent assigned') return true;
+                return false;
+              };
+
+              const itemMatch = o.order_items?.some(i => matchesTab(i.status));
+              return matchesTab(o.status) || itemMatch;
             }).length;
 
             return (
@@ -404,9 +531,16 @@ export default function OrdersList() {
               if (activeTab === 'All') return true;
               if (isPOS) return false;
               
-              // Per-Item fulfillment: Show order in tab if it matches OR any of its items match
-              const itemMatch = o.order_items?.some(i => i.status === activeTab);
-              if (o.status !== activeTab && !itemMatch) return false;
+              const matchesTab = (status: string) => {
+                const s = status?.toLowerCase();
+                const t = activeTab.toLowerCase();
+                if (s === t) return true;
+                if (t === 'packed' && s === 'agent assigned') return true;
+                return false;
+              };
+
+              const itemMatch = o.order_items?.some(i => matchesTab(i.status));
+              if (!matchesTab(o.status) && !itemMatch) return false;
             }
 
             // 3. Date Filter (If coming from "Today's Stats")
@@ -590,15 +724,17 @@ export default function OrdersList() {
                                     }
                                     if (currentStatus === 'shipped') {
                                       return (
-                                        <TouchableOpacity style={[modal.miniBtn, { backgroundColor: '#F59E0B' }]} onPress={() => updateItemStatus(item.id, 'Out for Delivery')}>
+                                        <TouchableOpacity 
+                                          style={[modal.miniBtn, { backgroundColor: item.delivery_agent_id ? '#F59E0B' : '#CBD5E1' }]} 
+                                          onPress={() => {
+                                            if (!item.delivery_agent_id) {
+                                              Alert.alert('Agent Required', 'Please assign a delivery agent before dispatching this item.');
+                                              return;
+                                            }
+                                            updateItemStatus(item.id, 'Out for Delivery');
+                                          }}
+                                        >
                                           <Text style={modal.miniBtnText}>Dispatch</Text>
-                                        </TouchableOpacity>
-                                      );
-                                    }
-                                    if (currentStatus === 'out for delivery') {
-                                      return (
-                                        <TouchableOpacity style={[modal.miniBtn, { backgroundColor: '#10B981' }]} onPress={() => updateItemStatus(item.id, 'Delivered')}>
-                                          <Text style={modal.miniBtnText}>Deliver</Text>
                                         </TouchableOpacity>
                                       );
                                     }
@@ -665,18 +801,32 @@ export default function OrdersList() {
               <View style={modal.actionsSection}>
                 <Text style={modal.sectionTitle}>UPDATE STATUS</Text>
                 <View style={modal.statusBtnGrid}>
-                  {selectedOrder?.status === 'Placed' && (
+                  {/* Show "Mark as Packed" if the order is Placed OR if some items are still Placed */}
+                  {(selectedOrder?.status === 'Placed' || orderItems.some(i => (i.status || '').toLowerCase() === 'placed')) && (
                     <TouchableOpacity style={[modal.actionBtn, { backgroundColor: '#8B5CF6' }]} onPress={() => updateOrderStatus(selectedOrder.id, 'Packed')} disabled={updatingStatus}>
                       <Text style={modal.actionBtnText}>Mark as Packed</Text>
                     </TouchableOpacity>
                   )}
-                  {selectedOrder?.status === 'Packed' && (
+                  {selectedOrder?.status === 'Packed' && !orderItems.some(i => (i.status || '').toLowerCase() === 'placed') && (
                     <TouchableOpacity style={[modal.actionBtn, { backgroundColor: '#3B82F6' }]} onPress={() => updateOrderStatus(selectedOrder.id, 'Shipped')} disabled={updatingStatus}>
                       <Text style={modal.actionBtnText}>Mark as Shipped</Text>
                     </TouchableOpacity>
                   )}
                   {selectedOrder?.status === 'Shipped' && (
-                    <TouchableOpacity style={[modal.actionBtn, { backgroundColor: '#F59E0B' }]} onPress={() => updateOrderStatus(selectedOrder.id, 'Out for Delivery')} disabled={updatingStatus}>
+                    <TouchableOpacity 
+                      style={[
+                        modal.actionBtn, 
+                        { backgroundColor: (selectedOrder?.assignedAgent || orderItems.some(i => i.delivery_agent_id)) ? '#F59E0B' : '#CBD5E1' }
+                      ]} 
+                      onPress={() => {
+                        if (!selectedOrder?.assignedAgent && !orderItems.some(i => i.delivery_agent_id)) {
+                          Alert.alert('Agent Required', 'Please assign a delivery agent to the order before dispatching.');
+                          return;
+                        }
+                        updateOrderStatus(selectedOrder.id, 'Out for Delivery');
+                      }} 
+                      disabled={updatingStatus}
+                    >
                       <Text style={modal.actionBtnText}>Mark as Out for Delivery</Text>
                     </TouchableOpacity>
                   )}

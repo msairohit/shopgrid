@@ -345,7 +345,8 @@ export default function BillingPOS() {
         quantity: i.qty,
         original_price: i.product.price,
         discount_pct: i.discount_pct,
-        price_at_purchase: parseFloat((i.product.price * (1 - i.discount_pct / 100)).toFixed(2))
+        price_at_purchase: parseFloat((i.product.price * (1 - i.discount_pct / 100)).toFixed(2)),
+        status: 'Delivered'
       }));
 
       const { error: itemsError } = await supabase
@@ -356,13 +357,18 @@ export default function BillingPOS() {
 
       // Update stocks
       for (const item of billItems) {
-        await supabase.rpc('decrement_stock', {
+        const { error: rpcError } = await supabase.rpc('decrement_stock', {
           p_product_id: item.product.id,
           p_qty: item.qty,
-        }).catch(() => {
-           // Fallback if RPC fails
-           supabase.from('products').update({ stock: Math.max(0, item.product.stock - item.qty) }).eq('id', item.product.id);
         });
+
+        if (rpcError) {
+          console.warn('RPC decrement_stock failed, using fallback:', rpcError);
+          await supabase
+            .from('products')
+            .update({ stock: Math.max(0, item.product.stock - item.qty) })
+            .eq('id', item.product.id);
+        }
       }
 
       setCompletedOrder({

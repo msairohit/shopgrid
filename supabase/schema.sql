@@ -147,6 +147,7 @@ CREATE TABLE orders (
     discount_amount NUMERIC NOT NULL DEFAULT 0,
     discount_pct NUMERIC NOT NULL DEFAULT 0,
     total NUMERIC NOT NULL,
+    order_type TEXT DEFAULT 'customer', -- 'customer' or 'pos'
     promo_code_id UUID REFERENCES promo_codes(id) ON DELETE SET NULL,
     delivery_address JSONB,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
@@ -161,6 +162,10 @@ CREATE TABLE order_items (
     original_price NUMERIC NOT NULL DEFAULT 0,
     discount_pct NUMERIC NOT NULL DEFAULT 0,
     price_at_purchase NUMERIC NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Placed',
+    delivery_agent_id UUID REFERENCES delivery_agents(id) ON DELETE SET NULL,
+    estimated_delivery_at TIMESTAMP WITH TIME ZONE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
     variant JSONB
 );
 
@@ -189,9 +194,18 @@ CREATE TABLE delivery_agents (
     is_active BOOLEAN DEFAULT true
 );
 
+CREATE TABLE seller_delivery_partners (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    seller_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    agent_id UUID NOT NULL REFERENCES delivery_agents(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    UNIQUE(seller_id, agent_id)
+);
+
 CREATE TABLE delivery_tracking (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    order_item_id UUID REFERENCES order_items(id) ON DELETE CASCADE,
     agent_id UUID REFERENCES delivery_agents(id) ON DELETE SET NULL,
     status TEXT NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
@@ -237,6 +251,7 @@ ALTER TABLE wishlist ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_agents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_tracking ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sync_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seller_delivery_partners ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 
 -- 4. RLS Helper Functions
@@ -318,6 +333,10 @@ CREATE POLICY "Customers can view their order delivery tracking" ON delivery_tra
 CREATE POLICY "Sellers can create sync logs" ON sync_log FOR INSERT WITH CHECK (get_user_role() = 'seller');
 CREATE POLICY "Admins have full access to sync log" ON sync_log FOR ALL USING (get_user_role() = 'admin');
 
+-- seller_delivery_partners
+CREATE POLICY "Sellers can view their own delivery partners" ON seller_delivery_partners FOR SELECT USING (seller_id = auth.uid());
+CREATE POLICY "Admins have full access to seller delivery partners" ON seller_delivery_partners FOR ALL USING (get_user_role() = 'admin');
+
 -- notifications
 CREATE POLICY "Users can manage their own notifications" ON notifications FOR ALL USING (user_id = auth.uid());
 
@@ -331,6 +350,7 @@ $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER products_updated_at BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER orders_updated_at BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE TRIGGER order_items_updated_at BEFORE UPDATE ON order_items FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER delivery_tracking_updated_at BEFORE UPDATE ON delivery_tracking FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER feature_flags_updated_at BEFORE UPDATE ON feature_flags FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 

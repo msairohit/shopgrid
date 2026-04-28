@@ -182,6 +182,7 @@ export default function CheckoutScreen() {
                     discount_amount: 0, // Customer checkout currently doesn't have a global discount field, so it's 0
                     discount_pct: 0,
                     total: total,
+                    order_type: 'customer',
                     delivery_address: deliveryAddress,
                 })
                 .select()
@@ -206,7 +207,36 @@ export default function CheckoutScreen() {
 
             if (itemsError) throw itemsError;
 
-            // 3. Clear Cart
+            // 3. Update stocks
+            for (const item of items) {
+                const { error: rpcError } = await supabase.rpc('decrement_stock', {
+                    p_product_id: item.product_id,
+                    p_qty: item.quantity,
+                });
+
+                if (rpcError) {
+                    console.warn('RPC decrement_stock failed for checkout, using fallback:', rpcError);
+                    // Fallback: Manual update if RPC fails
+                    try {
+                        const { data: pData } = await supabase
+                            .from('products')
+                            .select('stock')
+                            .eq('id', item.product_id)
+                            .single();
+                        
+                        if (pData) {
+                            await supabase
+                                .from('products')
+                                .update({ stock: Math.max(0, pData.stock - item.quantity) })
+                                .eq('id', item.product_id);
+                        }
+                    } catch (err) {
+                        console.error('Fallback stock update failed:', err);
+                    }
+                }
+            }
+
+            // 4. Clear Cart
             await clearCart(user.id);
 
             // 4. Navigate to success

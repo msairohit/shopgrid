@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
+import * as Notifications from 'expo-notifications';
+import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
 
 export interface Notification {
   id: string;
@@ -129,6 +132,23 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
             
             const updatedNotifications = [newNotification, ...state.notifications];
             const unreadCount = updatedNotifications.filter(n => !n.read).length;
+
+            // Trigger System Notification
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Notifications.scheduleNotificationAsync({
+              content: {
+                title: newNotification.title,
+                body: newNotification.body,
+                data: { 
+                  orderId: newNotification.data?.order_id,
+                  productId: newNotification.data?.product_id,
+                  notificationId: newNotification.id 
+                },
+                ...(Platform.OS === 'android' ? { channelId: 'orders' } : {}),
+              },
+              trigger: null,
+            }).catch(err => console.error('Error scheduling notification from store:', err));
+
             return { notifications: updatedNotifications, unreadCount };
           });
         }

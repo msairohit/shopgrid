@@ -4,6 +4,7 @@ import { useWishlistStore } from '@/store/wishlistStore';
 import { useNotificationStore } from '@/store/notificationStore';
 import { router, Stack } from 'expo-router';
 import { useEffect } from 'react';
+import { useSystemNotifications } from '@/hooks/useSystemNotifications';
 
 export default function CustomerLayout() {
     const { role, user } = useAuthStore();
@@ -29,6 +30,9 @@ export default function CustomerLayout() {
             return () => unsubscribe();
         }
     }, [user?.id]);
+
+    // Listen for real-time notifications (Android/iOS System Notifications)
+    useSystemNotifications();
 
     return (
         <Stack

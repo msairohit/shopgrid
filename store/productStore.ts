@@ -16,6 +16,7 @@ export interface Product {
   seller_id: string;
   created_at: string;
   updated_at: string;
+  expiry_date?: string;
 }
 
 export interface ProductFilters {
@@ -172,13 +173,13 @@ export const useProductStore = create<ProductState>((set, get) => ({
 
         const [medicineDetails, clothesDetails, supermarketDetails] = await Promise.all([
           medicineIds.length > 0
-            ? supabase.from('medicine_details').select('product_id, category, discount_pct, brand, mrp').in('product_id', medicineIds)
+            ? supabase.from('medicine_details').select('product_id, category, discount_pct, brand, mrp, expiry_date').in('product_id', medicineIds)
             : Promise.resolve({ data: [] }),
           clothesIds.length > 0
             ? supabase.from('clothes_details').select('product_id, category, discount_pct, brand, mrp').in('product_id', clothesIds)
             : Promise.resolve({ data: [] }),
           supermarketIds.length > 0
-            ? supabase.from('supermarket_details').select('product_id, category, discount_pct, brand, mrp').in('product_id', supermarketIds)
+            ? supabase.from('supermarket_details').select('product_id, category, discount_pct, brand, mrp, expiry_date').in('product_id', supermarketIds)
             : Promise.resolve({ data: [] }),
         ]);
 
@@ -194,6 +195,7 @@ export const useProductStore = create<ProductState>((set, get) => ({
             brand: extra?.brand,
             discount_pct: extra?.discount_pct || product.discount_pct || 0,
             mrp: extra?.mrp || product.price,
+            expiry_date: extra?.expiry_date,
           });
         }
       }

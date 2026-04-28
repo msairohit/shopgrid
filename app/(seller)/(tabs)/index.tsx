@@ -1,26 +1,35 @@
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/authStore';
 import { useSellerStore } from '@/store/sellerStore';
+import { useNotificationStore } from '@/store/notificationStore';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Dimensions, Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
 
-// These interfaces are now managed in sellerStore.ts
+// Helper for dynamic greeting
+const getGreeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good Morning';
+  if (hour < 17) return 'Good Afternoon';
+  return 'Good Evening';
+};
 
 export default function SellerDashboard() {
   const router = useRouter();
   const { tenant, user, tenantCategory } = useAuthStore();
-  const { stats, lowStockItems, recentOrders, lastFetched, setDashboardData } = useSellerStore();
+  const { stats, lowStockItems, expiringSoonItems, recentOrders, lastFetched, setDashboardData } = useSellerStore();
+  const { unreadCount, fetchNotifications } = useNotificationStore();
   const [loading, setLoading] = useState(!lastFetched); // Only load if no cache
   const [syncStatus, setSyncStatus] = useState<'online' | 'offline' | 'syncing'>('online');
   const [refreshing, setRefreshing] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -56,7 +65,9 @@ export default function SellerDashboard() {
         pendingOrdersRes,
         todaySalesItemsRes,
         yesterdaySalesItemsRes,
-        recentOrdersRes
+        recentOrdersRes,
+        res7,
+        res8
       ] = await Promise.all([
         // 1. Total Product Count
         supabase.from('products').select('id', { count: 'exact', head: true }).eq('seller_id', sellerId),
@@ -76,7 +87,13 @@ export default function SellerDashboard() {
         supabase.from('order_items').select('price_at_purchase, quantity, orders!inner(id, total, subtotal, discount_pct), products!inner(id)').eq('products.seller_id', sellerId).gte('orders.created_at', yesterday.toISOString()).lt('orders.created_at', today.toISOString()).neq('orders.status', 'cancelled'),
 
         // 6. Recent Transaction History
-        supabase.from('orders').select('id, total, created_at, status, order_items!inner(products!inner(id))').eq('order_items.products.seller_id', sellerId).order('created_at', { ascending: false }).limit(5)
+        supabase.from('orders').select('id, total, created_at, status, order_items!inner(products!inner(id))').eq('order_items.products.seller_id', sellerId).order('created_at', { ascending: false }).limit(5),
+
+        // 7. Expiring Soon (Medicines)
+        supabase.from('medicine_details').select('product_id, expiry_date, products!inner(name, seller_id, is_active)').eq('products.seller_id', sellerId).eq('products.is_active', true).lte('expiry_date', new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]).gte('expiry_date', today.toISOString().split('T')[0]),
+
+        // 8. Expiring Soon (Supermarket)
+        supabase.from('supermarket_details').select('product_id, expiry_date, products!inner(name, seller_id, is_active)').eq('products.seller_id', sellerId).eq('products.is_active', true).lte('expiry_date', new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]).gte('expiry_date', today.toISOString().split('T')[0]),
       ]);
 
       // Batch state updates to minimize re-renders
@@ -102,6 +119,10 @@ export default function SellerDashboard() {
       const todaySalesValue = calculateRevenue(todaySalesItemsRes.data || []);
       const yesterdaySalesValue = calculateRevenue(yesterdaySalesItemsRes.data || []);
 
+      const expiringMedicines = (res7.data || []).map(m => ({ id: m.product_id, name: (m.products as any).name, expiry_date: m.expiry_date }));
+      const expiringSupermarket = (res8.data || []).map(s => ({ id: s.product_id, name: (s.products as any).name, expiry_date: s.expiry_date }));
+      const expiringSoonItems = [...expiringMedicines, ...expiringSupermarket].sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
+
       // Sync to global store
       setDashboardData({
         stats: {
@@ -109,9 +130,11 @@ export default function SellerDashboard() {
           yesterdaySales: yesterdaySalesValue,
           pendingOrders: pendingOrdersCount,
           lowStockItems: lowStockItemsCount,
+          expiringSoonCount: expiringSoonItems.length,
           totalProducts: totalProducts,
         },
         lowStockItems: lowStockItemsRes.data ? lowStockItemsRes.data.map(p => ({ ...p, alert_level: 10 })) : [],
+        expiringSoonItems: expiringSoonItems.slice(0, 5),
         recentOrders: recentOrdersRes.data || []
       });
       setSyncStatus('online');
@@ -128,30 +151,68 @@ export default function SellerDashboard() {
     router.push(path as any);
   };
 
+  const handleRunHealthCheck = async () => {
+    if (!user?.id) return;
+    setScanning(true);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    
+    try {
+      const { error } = await supabase.rpc('check_inventory_alerts', { p_seller_id: user.id });
+      if (error) throw error;
+      
+      Alert.alert(
+        "Inventory Check Complete", 
+        "Health check successful. Notifications have been generated for any low stock or expiring items.",
+        [{ text: "OK", onPress: () => {
+          fetchDashboardData();
+          if (user?.id) fetchNotifications(user.id);
+        }}]
+      );
+    } catch (e: any) {
+      console.error('Health check error:', e);
+      Alert.alert("Check Failed", "Could not complete inventory scan: " + e.message);
+    } finally {
+      setScanning(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Dynamic Header */}
       <Animated.View entering={FadeInUp.duration(600)} style={styles.header}>
         <View style={styles.userInfo}>
           <View>
-            <Text style={styles.welcomeText}>Hello Dealer,</Text>
-            <Text style={styles.sellerName}>{user?.full_name || 'Seller Admin'}</Text>
+            <Text style={styles.welcomeText}>{getGreeting()},</Text>
+            <Text style={styles.sellerName}>{user?.full_name?.split(' ')[0] || 'Partner'}</Text>
           </View>
         </View>
-        <TouchableOpacity style={styles.profileBtn} onPress={() => handleAction('/(seller)/profile')}>
-          {user?.avatar_url ? (
-            <Image
-              source={{ uri: user.avatar_url }}
-              style={styles.profilePic}
-            />
-          ) : (
-            <View style={styles.avatarPlaceholder}>
-              <Text style={styles.avatarLetter}>
-                {(user?.full_name || 'S').charAt(0).toUpperCase()}
-              </Text>
-            </View>
-          )}
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity 
+            style={styles.notificationBtn} 
+            onPress={() => handleAction('/(seller)/notifications')}
+          >
+            <Ionicons name="notifications-outline" size={24} color="#0f172a" />
+            {unreadCount > 0 && (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.profileBtn} onPress={() => handleAction('/(seller)/profile')}>
+            {user?.avatar_url ? (
+              <Image
+                source={{ uri: user.avatar_url }}
+                style={styles.profilePic}
+              />
+            ) : (
+              <View style={styles.avatarPlaceholder}>
+                <Text style={styles.avatarLetter}>
+                  {(user?.full_name || 'S').charAt(0).toUpperCase()}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
       </Animated.View>
 
       <ScrollView
@@ -175,9 +236,17 @@ export default function SellerDashboard() {
           <>
             {/* Sales Hero Card */}
             <TouchableOpacity activeOpacity={0.9} onPress={() => handleAction('/(seller)/reports')}>
-              <LinearGradient colors={['#0f172a', '#1e293b']} style={styles.heroCard}>
+              <LinearGradient 
+                colors={['#0f172a', '#1e293b', '#334155']} 
+                start={{ x: 0, y: 0 }} 
+                end={{ x: 1, y: 1 }}
+                style={styles.heroCard}
+              >
                 <View style={styles.heroHeader}>
-                  <Text style={styles.heroLabel}>Total Revenue Today</Text>
+                  <View>
+                    <Text style={styles.heroLabel}>Today's Revenue</Text>
+                    <Text style={styles.heroDate}>{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</Text>
+                  </View>
                   <View style={[styles.statusPill, { backgroundColor: syncStatus === 'online' ? 'rgba(74, 222, 128, 0.1)' : 'rgba(239, 68, 68, 0.1)' }]}>
                     <View style={[styles.dot, { backgroundColor: syncStatus === 'online' ? '#4ade80' : '#ef4444' }]} />
                     <Text style={[styles.pillText, { color: syncStatus === 'online' ? '#4ade80' : '#ef4444' }]}>
@@ -185,30 +254,40 @@ export default function SellerDashboard() {
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.heroValue}>₹{stats.todaySales.toLocaleString()}</Text>
-                <View style={styles.heroFooter}>
+                
+                <View style={styles.heroMain}>
+                  <Text style={styles.heroValue}>₹{stats.todaySales.toLocaleString()}</Text>
                   <View style={styles.heroStat}>
                     {stats.todaySales >= stats.yesterdaySales ? (
-                      <>
-                        <Ionicons name="trending-up" size={16} color="#4ade80" />
-                        <Text style={styles.statText}>
+                      <View style={styles.trendUp}>
+                        <Ionicons name="trending-up" size={14} color="#4ade80" />
+                        <Text style={styles.trendText}>
                           {stats.yesterdaySales > 0
                             ? `+${(((stats.todaySales - stats.yesterdaySales) / stats.yesterdaySales) * 100).toFixed(0)}%`
-                            : stats.todaySales > 0 ? '+100%' : '0%'} from yesterday
+                            : stats.todaySales > 0 ? '+100%' : '0%'}
                         </Text>
-                      </>
+                      </View>
                     ) : (
-                      <>
-                        <Ionicons name="trending-down" size={16} color="#ef4444" />
-                        <Text style={[styles.statText, { color: '#ef4444' }]}>
-                          -{(((stats.yesterdaySales - stats.todaySales) / stats.yesterdaySales) * 100).toFixed(0)}% from yesterday
+                      <View style={styles.trendDown}>
+                        <Ionicons name="trending-down" size={14} color="#ef4444" />
+                        <Text style={[styles.trendText, { color: '#ef4444' }]}>
+                          -{(((stats.yesterdaySales - stats.todaySales) / stats.yesterdaySales) * 100).toFixed(0)}%
                         </Text>
-                      </>
+                      </View>
                     )}
                   </View>
-                  <View style={styles.arrowCircle}>
-                    <Ionicons name="arrow-forward" size={16} color="#ffffff" />
+                </View>
+
+                <View style={styles.pulseContainer}>
+                  <View style={styles.pulseTrack}>
+                    <View 
+                      style={[
+                        styles.pulseBar, 
+                        { width: `${Math.min(100, (stats.todaySales / (stats.yesterdaySales || 1)) * 50)}%` }
+                      ]} 
+                    />
                   </View>
+                  <Text style={styles.pulseLabel}>Revenue Pulse</Text>
                 </View>
               </LinearGradient>
             </TouchableOpacity>
@@ -244,28 +323,41 @@ export default function SellerDashboard() {
                 color="#10b981"
                 onPress={() => handleAction('/(seller)/products')}
               />
+              <QuickButton
+                icon="health-and-safety"
+                label={scanning ? "Scanning..." : "Inventory Check"}
+                color="#ef4444"
+                onPress={handleRunHealthCheck}
+                disabled={scanning}
+              />
             </View>
 
             {/* Secondary Stats */}
             <View style={styles.minorGrid}>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                style={[styles.statBox, { borderLeftColor: '#f59e0b' }]}
+              <StatCard
+                label="Orders"
+                value={stats.pendingOrders}
+                hint="Pending"
+                icon="shopping-bag"
+                color="#f59e0b"
                 onPress={() => handleAction('/(seller)/orders?filter=pending')}
-              >
-                <Text style={styles.statBoxLabel}>Pending Orders</Text>
-                <Text style={[styles.statBoxVal, { color: '#f59e0b' }]}>{stats.pendingOrders}</Text>
-                <Text style={styles.statHint}>Need fulfillment</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                style={[styles.statBox, { borderLeftColor: '#ef4444' }]}
+              />
+              <StatCard
+                label="Low Stock"
+                value={stats.lowStockItems}
+                hint="Items"
+                icon="inventory"
+                color="#ef4444"
                 onPress={() => handleAction('/(seller)/products?filter=low_stock')}
-              >
-                <Text style={styles.statBoxLabel}>Low Stock</Text>
-                <Text style={[styles.statBoxVal, { color: '#ef4444' }]}>{stats.lowStockItems}</Text>
-                <Text style={styles.statHint}>Refill soon</Text>
-              </TouchableOpacity>
+              />
+              <StatCard
+                label="Expiring"
+                value={stats.expiringSoonCount}
+                hint="Soon"
+                icon="event-busy"
+                color="#f43f5e"
+                onPress={() => handleAction('/(seller)/products?filter=expiring')}
+              />
             </View>
 
             {/* Low Stock Watchlist */}
@@ -286,8 +378,39 @@ export default function SellerDashboard() {
               </View>
             ) : (
               <View style={styles.successState}>
-                <Ionicons name="checkmark-done-circle" size={32} color="#10b981" />
+                <View style={styles.successIconBg}>
+                  <Ionicons name="checkmark-done-circle" size={40} color="#10b981" />
+                </View>
                 <Text style={styles.successText}>All stock levels are optimal</Text>
+                <Text style={styles.successSubtext}>Keep up the great inventory management!</Text>
+              </View>
+            )}
+
+            {/* Expiring Soon Watchlist */}
+            <SectionHeader title="Expiring Soon" link="View all" onPress={() => handleAction('/(seller)/products?filter=expiring')} />
+            {expiringSoonItems.length > 0 ? (
+              <View style={styles.whiteCard}>
+                {expiringSoonItems.map((item, idx) => (
+                  <View key={item.id} style={[styles.stockItem, idx === expiringSoonItems.length - 1 && { borderBottomWidth: 0 }]}>
+                    <View style={styles.stockInfo}>
+                      <Text style={styles.stockItemName}>{item.name}</Text>
+                      <Text style={styles.stockLevel}>Expires on: {new Date(item.expiry_date).toLocaleDateString()}</Text>
+                    </View>
+                    <View style={[styles.pillBadge, styles.pillRed]}>
+                      <Text style={[styles.pillBadgeText, { color: '#ef4444' }]}>
+                        {Math.ceil((new Date(item.expiry_date).getTime() - new Date().getTime()) / (1000 * 3600 * 24))} days left
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.successState}>
+                <View style={[styles.successIconBg, { backgroundColor: '#f0fdf4' }]}>
+                  <Ionicons name="calendar-outline" size={40} color="#10b981" />
+                </View>
+                <Text style={styles.successText}>No items expiring soon</Text>
+                <Text style={styles.successSubtext}>Your product shelf life is looking healthy.</Text>
               </View>
             )}
 
@@ -311,8 +434,16 @@ export default function SellerDashboard() {
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={styles.orderAmt}>₹{order.total.toLocaleString()}</Text>
-                    <View style={[styles.miniStatus, { backgroundColor: '#eff6ff' }]}>
-                      <Text style={[styles.miniStatusText, { color: '#2563eb' }]}>{order.status}</Text>
+                    <View style={[styles.miniStatus, { 
+                      backgroundColor: order.status === 'Delivered' ? '#f0fdf4' : 
+                                      order.status === 'Placed' ? '#eff6ff' : 
+                                      order.status === 'Packed' ? '#fffbeb' : '#f8fafc' 
+                    }]}>
+                      <Text style={[styles.miniStatusText, { 
+                        color: order.status === 'Delivered' ? '#16a34a' : 
+                               order.status === 'Placed' ? '#2563eb' : 
+                               order.status === 'Packed' ? '#d97706' : '#64748b' 
+                      }]}>{order.status}</Text>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -329,13 +460,30 @@ export default function SellerDashboard() {
   );
 }
 
-function QuickButton({ icon, label, color, onPress }: any) {
+function QuickButton({ icon, label, color, onPress, disabled }: any) {
   return (
-    <TouchableOpacity style={styles.quickBtn} onPress={onPress}>
+    <TouchableOpacity style={[styles.quickBtn, disabled && { opacity: 0.5 }]} onPress={onPress} disabled={disabled}>
       <View style={[styles.quickIcon, { backgroundColor: `${color}15` }]}>
         <MaterialIcons name={icon} size={28} color={color} />
       </View>
       <Text style={styles.quickLabel}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function StatCard({ label, value, hint, icon, color, onPress }: any) {
+  return (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      style={styles.statCard}
+      onPress={onPress}
+    >
+      <View style={[styles.statIconContainer, { backgroundColor: `${color}15` }]}>
+        <MaterialIcons name={icon} size={20} color={color} />
+      </View>
+      <Text style={styles.statCardValue}>{value}</Text>
+      <Text style={styles.statCardLabel}>{label}</Text>
+      <Text style={styles.statCardHint}>{hint}</Text>
     </TouchableOpacity>
   );
 }
@@ -346,72 +494,111 @@ function SectionHeader({ title, link, onPress }: any) {
       <Text style={styles.sectionTitle}>{title}</Text>
       <TouchableOpacity 
         onPress={onPress}
+        style={styles.sectionLinkBtn}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <Text style={styles.sectionLink}>{link}</Text>
+        <Text style={styles.sectionLinkText}>{link}</Text>
+        <Ionicons name="chevron-forward" size={14} color="#3b82f6" />
       </TouchableOpacity>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fcfcfd' },
+  container: { flex: 1, backgroundColor: '#f8fafc' },
   header: {
     height: 80, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f1f5f9'
+    paddingHorizontal: 20, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f1f5f9',
+    elevation: 2, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 2 }
   },
   userInfo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarWrap: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#f8fafc', justifyContent: 'center', alignItems: 'center' },
-  welcomeText: { fontSize: 13, color: '#64748b', fontWeight: '600' },
-  sellerName: { fontSize: 17, fontWeight: '900', color: '#0f172a' },
-  profileBtn: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden', backgroundColor: '#f8fafc', justifyContent: 'center', alignItems: 'center', borderVertical: 1, borderColor: '#f1f5f9' },
+  welcomeText: { fontSize: 13, color: '#64748b', fontWeight: '600', letterSpacing: 0.3 },
+  sellerName: { fontSize: 20, fontWeight: '900', color: '#0f172a', marginTop: -2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  notificationBtn: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#f1f5f9', justifyContent: 'center', alignItems: 'center', position: 'relative' },
+  badge: { position: 'absolute', top: -4, right: -4, backgroundColor: '#ef4444', minWidth: 18, height: 18, borderRadius: 9, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4, borderWidth: 2, borderColor: '#fff' },
+  badgeText: { color: '#fff', fontSize: 9, fontWeight: '900' },
+  profileBtn: { width: 44, height: 44, borderRadius: 14, overflow: 'hidden', backgroundColor: '#f1f5f9', justifyContent: 'center', alignItems: 'center' },
   profilePic: { width: '100%', height: '100%', resizeMode: 'cover' },
-  avatarPlaceholder: { width: '100%', height: '100%', backgroundColor: '#0284c7', justifyContent: 'center', alignItems: 'center' },
+  avatarPlaceholder: { width: '100%', height: '100%', backgroundColor: '#0f172a', justifyContent: 'center', alignItems: 'center' },
   avatarLetter: { color: '#fff', fontSize: 18, fontWeight: '800' },
   scrollArea: { flex: 1 },
-  scrollInner: { padding: 20 },
+  scrollInner: { padding: 20, paddingBottom: 120 },
   center: { paddingVertical: 40, alignItems: 'center' },
-  heroCard: { width: '100%', height: 190, borderRadius: 32, padding: 28, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 8 },
-  heroHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  heroLabel: { color: 'rgba(255,255,255,0.7)', fontSize: 14, fontWeight: '700' },
-  statusPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, gap: 6 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ade80' },
-  pillText: { color: '#ffffff', fontSize: 10, fontWeight: '900' },
-  heroValue: { color: '#ffffff', fontSize: 40, fontWeight: '900', marginBottom: 20 },
-  heroFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  heroStat: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statText: { color: '#4ade80', fontSize: 13, fontWeight: '800' },
-  arrowCircle: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
-  actionGrid: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 32, marginBottom: 24 },
-  quickBtn: { alignItems: 'center', gap: 10, width: (width - 40) / 4.5 },
-  quickIcon: { width: 56, height: 56, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  quickLabel: { fontSize: 11, fontWeight: '800', color: '#475569', textAlign: 'center' },
-  minorGrid: { flexDirection: 'row', gap: 16, marginBottom: 32 },
-  statBox: { flex: 1, backgroundColor: '#fff', padding: 16, borderRadius: 20, borderLeftWidth: 4, shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 10, elevation: 1 },
-  statBoxLabel: { fontSize: 12, fontWeight: '700', color: '#64748b' },
-  statBoxVal: { fontSize: 24, fontWeight: '900', marginVertical: 4 },
-  statHint: { fontSize: 11, color: '#94a3b8', fontWeight: '600' },
-  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 16 },
-  sectionTitle: { fontSize: 18, fontWeight: '900', color: '#0f172a' },
-  sectionLink: { fontSize: 13, color: '#3b82f6', fontWeight: '800' },
-  whiteCard: { backgroundColor: '#fff', borderRadius: 24, paddingHorizontal: 16, shadowColor: '#000', shadowOpacity: 0.03, shadowRadius: 10, elevation: 1 },
-  stockItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  heroCard: { width: '100%', borderRadius: 32, padding: 24, shadowColor: '#0f172a', shadowOpacity: 0.3, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 10 },
+  heroHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 },
+  heroLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
+  heroDate: { color: 'rgba(255,255,255,0.5)', fontSize: 11, fontWeight: '600', marginTop: 2 },
+  statusPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  pillText: { fontSize: 10, fontWeight: '900' },
+  heroMain: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 24 },
+  heroValue: { color: '#ffffff', fontSize: 44, fontWeight: '900', letterSpacing: -1 },
+  heroStat: { marginBottom: 8 },
+  trendUp: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(74, 222, 128, 0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, gap: 4 },
+  trendDown: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(239, 68, 68, 0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, gap: 4 },
+  trendText: { color: '#4ade80', fontSize: 14, fontWeight: '800' },
+  pulseContainer: { gap: 8 },
+  pulseTrack: { height: 6, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 3, overflow: 'hidden' },
+  pulseBar: { height: '100%', backgroundColor: '#fff', borderRadius: 3 },
+  pulseLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  actionGrid: { 
+    flexDirection: 'row', 
+    flexWrap: 'wrap',
+    gap: 12,
+    marginTop: 32, 
+    marginBottom: 24 
+  },
+  quickBtn: { 
+    alignItems: 'center', 
+    gap: 10, 
+    width: (width - 40 - 24) / 3, // 3 columns with 12px gaps
+    marginBottom: 16
+  },
+  quickIcon: { width: 64, height: 64, borderRadius: 24, justifyContent: 'center', alignItems: 'center' },
+  quickLabel: { fontSize: 12, fontWeight: '800', color: '#475569', textAlign: 'center' },
+  minorGrid: { flexDirection: 'row', gap: 12, marginBottom: 32 },
+  statCard: { 
+    flex: 1, 
+    backgroundColor: '#fff', 
+    padding: 16, 
+    borderRadius: 24, 
+    alignItems: 'center',
+    shadowColor: '#000', 
+    shadowOpacity: 0.05, 
+    shadowRadius: 15, 
+    elevation: 3,
+    borderWidth: 1,
+    borderColor: '#f1f5f9'
+  },
+  statIconContainer: { width: 40, height: 40, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  statCardValue: { fontSize: 24, fontWeight: '900', color: '#0f172a' },
+  statCardLabel: { fontSize: 11, fontWeight: '800', color: '#64748b', textTransform: 'uppercase', marginTop: 2 },
+  statCardHint: { fontSize: 10, color: '#94a3b8', fontWeight: '600', marginTop: 2 },
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  sectionTitle: { fontSize: 20, fontWeight: '900', color: '#0f172a', letterSpacing: -0.5 },
+  sectionLinkBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  sectionLinkText: { fontSize: 13, color: '#3b82f6', fontWeight: '800' },
+  whiteCard: { backgroundColor: '#fff', borderRadius: 28, paddingHorizontal: 20, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 20, elevation: 2, marginBottom: 24, borderWidth: 1, borderColor: '#f1f5f9' },
+  stockItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 20, borderBottomWidth: 1, borderBottomColor: '#f8fafc' },
   stockInfo: { flex: 1 },
-  stockItemName: { fontSize: 15, fontWeight: '800', color: '#1e293b' },
-  stockLevel: { fontSize: 12, color: '#94a3b8', marginTop: 2, fontWeight: '600' },
+  stockItemName: { fontSize: 16, fontWeight: '800', color: '#1e293b' },
+  stockLevel: { fontSize: 12, color: '#64748b', marginTop: 4, fontWeight: '600' },
   pillBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
-  pillAmber: { backgroundColor: '#fffbeb' },
+  pillAmber: { backgroundColor: '#fff7ed' },
   pillRed: { backgroundColor: '#fef2f2' },
-  pillBadgeText: { fontSize: 12, fontWeight: '900', color: '#92400e' },
-  orderEntry: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
-  orderLead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  orderIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: '#f8fafc', justifyContent: 'center', alignItems: 'center' },
-  orderId: { fontSize: 15, fontWeight: '800', color: '#111827' },
-  orderTime: { fontSize: 11, color: '#94a3b8', marginTop: 2, fontWeight: '700' },
-  orderAmt: { fontSize: 16, fontWeight: '900', color: '#0f172a' },
-  miniStatus: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginTop: 4 },
-  miniStatusText: { fontSize: 9, fontWeight: '900', textTransform: 'uppercase' },
-  successState: { height: 120, justifyContent: 'center', alignItems: 'center', gap: 8 },
-  successText: { color: '#10b981', fontWeight: '800', fontSize: 14 },
-  centerPadding: { padding: 40, alignItems: 'center' },
+  pillBadgeText: { fontSize: 12, fontWeight: '900', color: '#c2410c' },
+  orderEntry: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 20, borderBottomWidth: 1, borderBottomColor: '#f8fafc' },
+  orderLead: { flexDirection: 'row', gap: 14, alignItems: 'center' },
+  orderIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: '#f1f5f9', justifyContent: 'center', alignItems: 'center' },
+  orderId: { fontSize: 16, fontWeight: '800', color: '#1e293b' },
+  orderTime: { fontSize: 12, color: '#64748b', marginTop: 4, fontWeight: '600' },
+  orderAmt: { fontSize: 18, fontWeight: '900', color: '#0f172a' },
+  miniStatus: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, marginTop: 6, alignSelf: 'flex-end' },
+  miniStatusText: { fontSize: 10, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.5 },
+  successState: { height: 180, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff', borderRadius: 28, marginBottom: 24, borderWidth: 1, borderColor: '#f1f5f9', padding: 20 },
+  successIconBg: { width: 70, height: 70, borderRadius: 35, backgroundColor: '#ecfdf5', justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  successText: { color: '#0f172a', fontWeight: '900', fontSize: 16 },
+  successSubtext: { color: '#64748b', fontSize: 12, fontWeight: '600', marginTop: 4, textAlign: 'center' },
+  centerPadding: { padding: 60, alignItems: 'center' },
 });
